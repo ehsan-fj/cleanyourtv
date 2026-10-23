@@ -419,7 +419,8 @@ tools/theme.sh themes/aurora                                 # push a theme; --r
 | [`tools/privacy.py`](tools/privacy.py) | Audits the TV for voice, ACR and telemetry candidates and prints the evidence for each; `--write` turns the findings into a list `disable.sh` and `restore.sh` already understand. |
 | [`tools/theme.sh`](tools/theme.sh) | Push a folder from [`themes/`](themes/) to the launcher and restart Home. |
 | [`tools/push_wallpapers.sh`](tools/push_wallpapers.sh) | Push a photo folder (the local `family_photo/` by default) to the TV's wallpapers, scaled and stripped of EXIF metadata. `--clean` replaces the collection. |
-| [`tools/set_dock_hide.sh`](tools/set_dock_hide.sh) | Set, read or disable `dock_hide_seconds` in the pushed theme on a running TV (`--get`, `0` disables). |
+| [`tools/set_dock_hide.sh`](tools/set_dock_hide.sh) | Set, read or disable the photo frame's `dock_hide_seconds` on a running TV (`--get`, `0` disables). |
+| [`tools/push_device_config.sh`](tools/push_device_config.sh) | Push this TV's own `device.json` (dock auto-hide, photo shuffle, weather) and restart Home. A theme can still override it. |
 | [`tools/bench.py`](tools/bench.py) | Measures the launcher that answers HOME: key latency, how far the focus moved, janky frames, cold start, return to Home, and the idle CPU and PSS it costs. Changes nothing on the TV and writes the raw per-key numbers to JSON; no extra install. |
 | [`tools/trace.py`](tools/trace.py), [`trace_report.py`](tools/trace_report.py) | Records Perfetto traces of the launcher (return to Home, cold start, D-pad) and reports where its time goes, per run and before against after. Optional: needs [`requirements-perf.txt`](tools/requirements-perf.txt). [Guide](tools/trace.md). |
 | [`tools/flamechart.py`](tools/flamechart.py) | Draws a before/after flame chart from those traces, for a pull request: one lane per thread on a shared time scale, the work a change targets in magenta with its total. Optional, like the trace tools. [Guide](tools/flamechart.md). |
@@ -507,7 +508,7 @@ The **TV** needs Android 8.0 (API 26) or newer: `minSdk` is a compile-time floor
 
 | What | How it works |
 |---|---|
-| **Configure** | Dock order, hidden apps, Live TV app, 4 to 7 tiles per row, reduced motion, the weather pill (`show_weather`, `weather_city`), photo shuffle (`wallpaper_shuffle_seconds`) and dock auto-hide (`dock_hide_seconds`). All in [`config.xml`](launcher/app/src/main/res/values/config.xml) |
+| **Configure** | Dock order, hidden apps, Live TV app, 4 to 7 tiles per row and reduced motion in [`config.xml`](launcher/app/src/main/res/values/config.xml); the weather pill (`show_weather`, `weather_city`), photo shuffle (`wallpaper_shuffle_seconds`) and dock auto-hide (`dock_hide_seconds`) in this TV's [`device.json`](device/sony-kd49x8000d/config.json) |
 | **Audio output** | Switches a Sony TV back to its external sound bar (Bravia Sync / ARC) on wake, cold boot and Home resume |
 | **Settings on the TV** | Hold OK on Settings for launcher settings. Optional `launcher_settings_button` makes a normal click open them directly; TV settings remain on the settings page and their app tile. |
 | **Themes** | Background, wallpaper and layout from a `config.json` pushed over Wi-Fi, no rebuild. eight ship in [`themes/`](themes/), the built-in `default/` included |

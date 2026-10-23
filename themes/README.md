@@ -149,8 +149,9 @@ disables both single-image and collection backgrounds.
 
 Selection is random without an immediate repeat when alternatives exist. Images are decoded on a
 worker thread and bounded to the screen size, and a dark scrim above the picture keeps the clock and
-the pills readable. There is no download service, Internet permission or computer-side scheduler. The
-original system idle screensaver is left unchanged.
+the pills readable. The photo engine has no download service and no computer-side scheduler; the only
+network access in the launcher is the weather pill. The original system idle screensaver is left
+unchanged.
 
 This fork has no on-TV wallpaper picker: the photo engine owns the background, so Launcher settings
 lists no Wallpaper row.

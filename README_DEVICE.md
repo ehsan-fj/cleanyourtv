@@ -60,7 +60,8 @@ TV_HOST=192.168.1.40 tools/venv/bin/python -I tools/tv.py 'pm enable com.spotify
 
 ## 4. Rebuilding & Installing the Launcher
 
-The native launcher source code is located in `launcher/`. If you modify `config.xml` or source files, re-build and re-install with:
+The native launcher source code is located in `launcher/`. If you modify `config.xml`, this TV's
+`device/sony-kd49x8000d/config.json`, or source files, re-build and re-install with:
 
 ```bash
 TV_HOST=192.168.1.40 INPUT_KEY_SERVICE=1 launcher/build-and-install.sh
@@ -76,9 +77,10 @@ The launcher now automates this:
 - **How it works:** Communicates directly with Sony's internal `com.sony.dtv.braviasyncservice.BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`), sending mode `1` (Audio System) after a 3.5s and 7s delay once the sound bar is fully awake.
 - **Bluetooth-aware:** If A2DP headphones are connected, the launcher sends mode `0` (**TV speakers**) instead, so the sound bar stays silent while the headphones play. When the headphones disconnect, it restores the audio system. See [section 13](#13-bluetooth-headphones-re-pairing--reconnecting).
 - **Triggers:**
-  1. **Standby Wake:** Listens to `ACTION_SCREEN_ON` via `InputKeyService` (runs across all apps).
+  1. **Standby Wake:** `ForkHome` listens to `ACTION_SCREEN_ON` while Home's activity is alive, so it
+     still fires when another app is in front.
   2. **Cold Boot:** Listens to `BOOT_COMPLETED` via `AudioSyncReceiver`.
-  3. **Launcher Resume:** Fired in `MainActivity.onResume()` whenever you return home.
+  3. **Launcher Resume:** `ForkHome.afterResume()` runs at the end of `MainActivity.onResume()`.
   4. **Headphones:** `BluetoothAudioControl` switches the route on A2DP connect/disconnect.
 - **Manual Trigger over ADB (for testing):**
   ```bash
@@ -144,6 +146,17 @@ Then reinstall using:
 TV_HOST=192.168.1.40 launcher/build-and-install.sh
 ```
 
+### This TV's own settings: `device.json`
+The fork's settings (photo shuffle, dock auto-hide, weather) live in
+[`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json), pushed to the TV as
+`device.json` in the launcher's files folder. They are read by `ForkConfig`, over its defaults and
+under a pushed theme's `config.json`, so a theme can still override them without wiping the TV's own
+values:
+
+```bash
+TV_HOST=192.168.1.40 tools/push_device_config.sh
+```
+
 ---
 
 ## 7. Dynamic Wallpaper Shuffle (Family Photos & Screen Saver)
@@ -165,11 +178,16 @@ The launcher includes an ultra-efficient, native wallpaper shuffle system design
     TV_HOST=192.168.1.40 tools/set_dock_hide.sh 0     # Disable auto-hide (always visible)
     TV_HOST=192.168.1.40 tools/set_dock_hide.sh --get # View current setting
     ```
-  - **In `config.json` (theme overlay):** Add `"dock_hide_seconds": 60` or `"dock_hide_minutes": 1` (or `0` to disable).
-  - **In `config.xml` (built-in default):** Set `<integer name="dock_hide_seconds">60</integer>`.
+    The script writes the TV's `device.json`, so a later theme push leaves the value alone; a later
+    `tools/push_device_config.sh` replaces it with the repo file, so put a value you want to keep there too.
+  - **In `device.json` (this TV):** `"dock_hide_seconds": 60`, or `"dock_hide_minutes": 1`; `0` disables it.
+    Edit [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json) and run
+    `TV_HOST=192.168.1.40 tools/push_device_config.sh`.
+  - **In a theme's `config.json`:** the same keys, which override `device.json` until the next theme push.
+  - **Built-in default:** 60 seconds, set in `ForkConfig`, so a TV with no `device.json` still autohides.
 - **Configuring Shuffle Interval:**
-  - **In `config.json` (theme overlay):** Add `"wallpaper_shuffle_seconds": 15`.
-  - **In `config.xml` (built-in default):** Set `<integer name="wallpaper_shuffle_seconds">15</integer>`.
+  - **In `device.json`:** `"wallpaper_shuffle_seconds": 15`, or in a theme's `config.json`.
+  - **Built-in default:** 15 seconds.
 - **Apple TV-Style Contrast Scrim:** A calibrated 25% dark scrim layer is placed over wallpapers so white text (clock, date) and frosted glass pill buttons remain crisp, readable, and high-contrast regardless of photo brightness.
 - **Subtle Photo Caption (EXIF Date & Location):** When the dock auto-hides into digital photo frame mode, an unobtrusive caption (e.g. `24 December 2023`) automatically fades into the bottom-right corner. It extracts original photo capture dates directly from EXIF metadata (`DateTimeOriginal` / `DateTime`) and formats them cleanly. Pressing any remote button fades the caption out and brings the dock back.
 - **Resource Efficiency & Zero Background Draw:**
@@ -202,20 +220,23 @@ TV_HOST=192.168.1.40 tools/push_wallpapers.sh /path/to/my/photos --clean
 ## 8. Ultra-Low-Power Weather Pill in Top Bar
 
 A frosted glass pill in the top-right bar (e.g. `☀️ 15°C`) showing current temperature and weather conditions:
-- **Default Location:** Configured for **Wellington, New Zealand** (`weather_city` in `config.xml`).
+- **Default Location:** **Wellington, New Zealand**, from `weather_city` in
+  [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json); empty asks wttr.in to
+  guess from the IP.
 - **Zero Ongoing Power / Zero Wakeups:** Runs entirely on-demand with a 45-minute cache in `SharedPreferences`. When you are in YouTube, Netflix, or watching TV, the weather service performs **zero background polling**.
 - **Instant Invalidation:** Changing the city immediately invalidates cached data so updates show up without waiting for the 45-minute window to lapse.
 - **No API Keys or Paid Accounts:** Queries `wttr.in/Wellington%2C+New+Zealand?format=j1`.
 - **Interactive Details:** Clicking or selecting the weather pill with the remote displays an instant Android Toast with full condition details (e.g. `Wellington, New Zealand: 15°C, Sunny`).
 - **Configuration:**
-  - Can be toggled with `"show_weather": true/false` in `config.json` or `config.xml`.
-  - Specific city is set with `"weather_city": "Wellington, New Zealand"` (or left empty for auto-detect by IP).
+  - Toggled with `"show_weather": true/false` in `device.json` or a theme's `config.json`; on by default.
+  - The city is `"weather_city": "Wellington, New Zealand"` in the same files.
 
 ---
 
 ## 9. Couch-Friendly Typography
 
-The header typography has been enlarged and tuned for legibility from living room viewing distances:
+The header typography has been enlarged and tuned for legibility from living room viewing distances.
+It is applied by `ForkHome` at startup, so upstream's `activity_main.xml` stays untouched:
 - **Greeting:** `16sp` uppercase Outfit with subtle letter tracking (`GOOD AFTERNOON`).
 - **Time Clock:** `52sp` light Outfit with clean AM/PM pill.
 - **Date:** `16sp` medium weight Outfit (`TUESDAY 20 OCTOBER`), balanced with 4 top-bar pills without truncation.
@@ -243,18 +264,24 @@ For future pair-programming or agent-driven sessions, follow these architecture 
 
 ### Codebase Organization (`launcher/app/src/main/java/com/gathin/tvhome/`)
 
+The fork keeps its code apart from upstream's, so `git merge upstream/main` only has to reconcile a
+handful of one-line `forkHome.*` calls in `MainActivity`. **New fork behaviour belongs in a `Fork*`
+file**, not in an upstream one.
+
 | File / Component | Responsibility |
 |---|---|
-| [`MainActivity.java`](launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java) | Root activity coordinator, lifecycle manager, DPAD key dispatching, idle timers (dock auto-hide, screen off), top bar views, and hero text transitions. |
-| [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java) | Dual-source configuration engine. Merges compiled defaults from `res/values/config.xml` with dynamic runtime theme overlays from `/sdcard/Android/data/com.gathin.tvhome/files/config.json`. |
+| [`MainActivity.java`](launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java) | Upstream's Home: layout, focus, DPAD key dispatching, idle clock, top bar, hero shelf. The fork's edits are the `forkHome` field and its hook calls, plus a few `fork*` accessors at the bottom. |
+| [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java) | Upstream's settings: `res/values/config.xml` overlaid by `/sdcard/Android/data/com.gathin.tvhome/files/config.json`. One localized patch removes the wallpaper-rotation fields and their parsing (the photo engine owns the background); the rest of the file is upstream's. |
+| [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from `device.json` under a theme's `config.json`. |
+| [`ForkHome.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkHome.java) | Everything the fork adds to Home: the photo engine and its EXIF caption, the dock auto-hide, the weather pill, the larger header type and pill metrics, the Bravia Sync route, the Bluetooth hand-off. |
 | [`WallpaperShuffleManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WallpaperShuffleManager.java) | Background photo engine. Scales photos to fit the display (`ScaleType.FIT_CENTER`), decodes `RGB_565` bitmaps on a worker thread with 4K detection, performs crossfades, handles EXIF orientation and timestamp captions, and pauses completely when Home is in the background. |
 | [`WeatherManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WeatherManager.java) | Ultra-low-power weather pill. Queries `wttr.in`, caches responses in `SharedPreferences` for 45 minutes, handles manual click refreshes, and runs zero background processes. |
-| [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java) | Custom `RecyclerView.ItemDecoration` rendering the translucent frosted glass dock band behind pinned apps. |
-| [`AppAdapter.java`](launcher/app/src/main/java/com/gathin/tvhome/AppAdapter.java) | TV Leanback banner loader, focus scale animations, dynamic app launch intent construction. |
+| [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java) | Upstream's dock band, plus `setTranslucent` so a photo shows through it (`ForkHome.decorateDock`). |
+| [`AppAdapter.java`](launcher/app/src/main/java/com/gathin/tvhome/AppAdapter.java) | Upstream's TV Leanback banner loader, focus scale animations, launch intents. |
 | [`AudioSystemEnforcer.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSystemEnforcer.java) | Connects to Sony's `BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`) to switch audio output to the external sound bar (mode 1) with 3.5s/7s waking delays. When A2DP headphones are connected it keeps mode 0 (TV speakers) so the sound bar stays quiet. |
 | [`AudioSyncReceiver.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSyncReceiver.java) | Broadcast receiver for boot and explicit audio sync intent triggers. |
 | [`BluetoothAudioControl.java`](launcher/app/src/main/java/com/gathin/tvhome/BluetoothAudioControl.java) | Reference-counted Bluetooth helper. Reconnects A2DP when bonded headphones power on and swaps Bravia Sync between TV speakers and the audio system as they connect/disconnect. |
-| [`InputKeyService.java`](launcher/app/src/main/java/com/gathin/tvhome/InputKeyService.java) | Accessibility service that monitors remote hotkeys and screen wake events across third-party apps. |
+| [`InputKeyService.java`](launcher/app/src/main/java/com/gathin/tvhome/InputKeyService.java) | Upstream's opt-in accessibility service for remote hotkeys. This fork's audio hook was moved to `ForkHome`, so the file stays upstream's. |
 
 ### The 4 Golden Rules for the Sony Bravia (MT5891 / Low RAM)
 
@@ -270,25 +297,27 @@ For future pair-programming or agent-driven sessions, follow these architecture 
    - Never perform network requests, disk file scanning, EXIF parsing, or IPC binding directly on the main thread.
    - Use dedicated background worker threads (`Executors.newSingleThreadExecutor()`) and dispatch UI changes via `activity.runOnUiThread()`.
 4. **Resilient Defaults & Safe Overlays:**
-   - Every feature must have a sensible fallback defined in `res/values/config.xml`.
-   - Malformed `config.json` overlays, missing files, or network dropouts must fail silently without crashing the launcher.
+   - Every feature must have a sensible fallback: upstream's in `res/values/config.xml`, the fork's in
+     `ForkConfig`.
+   - Malformed `config.json`/`device.json` overlays, missing files, or network dropouts must fail
+     silently without crashing the launcher.
 
 ### Checklist: How to Add a New Feature
 
-When adding a new setting or feature:
-1. **Define Default in `config.xml`:**
-   Add attribute to `launcher/app/src/main/res/values/config.xml` with appropriate type (`<bool>`, `<integer>`, `<string>`).
-2. **Expose in `Config.java`:**
-   - Add field declaration: `final <type> myFeature;`
-   - Add parameter to `Config(...)` constructor and assign `this.myFeature = myFeature;`
-   - In `Config.load(Context ctx)`, read default from `res.get...()` and override from `json` if present.
-3. **Implement Feature Logic:**
-   - Implement either inside `MainActivity.java` or in a modular manager class (e.g. `MyFeatureManager.java`).
-   - Tie into `onResume()`, `onPause()`, `onDestroy()`, and `dispatchKeyEvent()` as necessary.
-4. **Document Options:**
-   - Add parameter to `themes/README.md` key table.
-   - Update `README_DEVICE.md` with instructions.
-5. **Build, Deploy & Verify:**
+First decide whose feature it is. **A fork feature goes in `Fork*` files and leaves upstream's files
+alone; an upstream feature follows upstream's own rules and this fork does not change it.**
+
+For a fork setting or feature:
+1. **Add the key to `ForkConfig`:** a field with its default, read from `device.json` and then a theme's
+   `config.json`, so no `config.xml` edit is needed.
+2. **Implement it in `ForkHome`:** views are built from `res/layout/fork_*.xml` or programmatically, and
+   anything that needs upstream state goes through a small `fork*` accessor in `MainActivity`.
+3. **Hook it in `MainActivity`:** one line in `onResume`/`onPause`/`onDestroy`/`dispatchKeyEvent`, or
+   next to the code it replaces, never a copy of upstream's logic.
+4. **Document it:** `README_DEVICE.md`, and `themes/README.md` only when a theme may set the key. Put
+   this TV's value in [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json).
+5. **Keep the APK under the 480 KB gate** (491,520 B): `stat -c %s app/build/outputs/apk/release/app-release.apk`.
+6. **Build, deploy & verify:**
    ```bash
    TV_HOST=192.168.1.40 INPUT_KEY_SERVICE=1 launcher/build-and-install.sh
    TV_HOST=192.168.1.40 ./tools/venv/bin/python3 tools/tv.py 'screencap -p /sdcard/screen.png' && TV_HOST=192.168.1.40 ./tools/venv/bin/python3 tools/tv.py --pull /sdcard/screen.png current_screen.png
