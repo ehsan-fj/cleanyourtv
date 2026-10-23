@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Configure the idle dock auto-hide delay on the TV without rebuilding the APK.
+# Configure the idle dock auto-hide delay on the TV without rebuilding the APK. The value is written to
+# the TV's device.json (the settings ForkConfig reads for this device); to keep it across a
+# tools/push_device_config.sh run, edit device/sony-kd49x8000d/config.json as well.
 #
 # Usage:
 #   TV_HOST=192.168.1.40 tools/set_dock_hide.sh 60        # 60 seconds (1 minute)
@@ -44,7 +46,7 @@ import tv
 
 PKG = "com.gathin.tvhome"
 DIR = f"/sdcard/Android/data/{PKG}/files"
-CONFIG_PATH = f"{DIR}/config.json"
+CONFIG_PATH = f"{DIR}/device.json"
 
 arg = "$ARG".strip()
 
@@ -68,15 +70,15 @@ if current_val is None and "dock_hide_minutes" in cfg:
 
 if not arg or arg == "--get":
     if current_val is None:
-        print("Dock auto-hide delay: 60 seconds (1 minute) [default from config.xml]")
+        print("Dock auto-hide delay: 60 seconds (1 minute) [ForkConfig default]")
     elif current_val == 0:
-        print("Dock auto-hide: DISABLED (0s) [configured in config.json]")
+        print("Dock auto-hide: DISABLED (0s) [configured in device.json]")
     else:
         mins = current_val / 60.0
         if current_val % 60 == 0:
-            print(f"Dock auto-hide delay: {current_val} seconds ({int(mins)} min) [configured in config.json]")
+            print(f"Dock auto-hide delay: {current_val} seconds ({int(mins)} min) [configured in device.json]")
         else:
-            print(f"Dock auto-hide delay: {current_val} seconds ({mins:.1f} min) [configured in config.json]")
+            print(f"Dock auto-hide delay: {current_val} seconds ({mins:.1f} min) [configured in device.json]")
     sys.exit(0)
 
 # Parse requested value
