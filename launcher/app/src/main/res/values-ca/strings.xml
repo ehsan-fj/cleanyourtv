@@ -65,11 +65,6 @@
     <string name="home_settings">Tria la pantalla d\'inici</string>
     <string name="home_settings_help">Tria la teva pantalla d\'inici original per deixar d\'utilitzar CleanYourTV com a inici, o CleanYourTV per tornar-hi. El llançador original ha d\'estar activat i el televisor ha de tenir un selector de pantalla d\'inici; si l\'havies desactivat, fes servir abans l\'script de restauració.</string>
     <string name="rows_below_dock_label">Files sota el dock</string>
-    <string name="wallpaper_label">Fons de pantalla</string>
-    <string name="wallpaper_state">Fons de pantalla: %1$s</string>
-    <string name="wallpaper_none">Cap</string>
-    <string name="wallpaper_applied">Fons de pantalla canviat</string>
-    <string name="wallpaper_theme_default">El del tema</string>
     <string name="quick_picture">Pantalla</string>
     <string name="quick_network">Xarxa</string>
     <string name="quick_apps">Aplicacions</string>

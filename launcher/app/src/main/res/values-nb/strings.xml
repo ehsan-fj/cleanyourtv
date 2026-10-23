@@ -31,11 +31,6 @@
     <string name="columns_label">Apper per rad</string>
     <string name="dock_opacity_label">Dekkevne for dock-feltet</string>
     <string name="rows_below_dock_label">Rader under favorittraden</string>
-    <string name="wallpaper_label">Bakgrunnsbilde</string>
-    <string name="wallpaper_state">Bakgrunnsbilde: %1$s</string>
-    <string name="wallpaper_none">Ingen</string>
-    <string name="wallpaper_applied">Bakgrunnsbildet er endret</string>
-    <string name="wallpaper_theme_default">Temaets standard</string>
     <string name="animations_state">Animasjoner: %1$s</string>
     <string name="advanced_effects">Avanserte effekter</string>
     <string name="advanced_effects_state">Avanserte effekter: %1$s</string>

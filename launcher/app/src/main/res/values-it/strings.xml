@@ -26,11 +26,6 @@
     <string name="columns_label">App per riga</string>
     <string name="dock_opacity_label">Opacità della barra del dock</string>
     <string name="rows_below_dock_label">Righe sotto il dock</string>
-    <string name="wallpaper_label">Sfondo</string>
-    <string name="wallpaper_state">Sfondo: %1$s</string>
-    <string name="wallpaper_none">Nessuno</string>
-    <string name="wallpaper_applied">Sfondo cambiato</string>
-    <string name="wallpaper_theme_default">Predefinito del tema</string>
     <string name="animations_state">Animazioni: %1$s</string>
     <string name="advanced_effects">Effetti avanzati</string>
     <string name="advanced_effects_state">Effetti avanzati: %1$s</string>
