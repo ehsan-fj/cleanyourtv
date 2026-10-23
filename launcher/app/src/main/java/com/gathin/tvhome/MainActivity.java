@@ -133,7 +133,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
-    private WallpaperShuffleManager wallpaperManager;
+    /** This fork's extras (photo engine, dock auto-hide, weather, audio); see ForkHome and README_DEVICE.md. */
+    private ForkHome forkHome;
     private GlassView glass;
     private View ambient;
     private TextView heroName;
@@ -247,111 +248,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int packageSequence;
     /** The Inputs or Module cards dropdown while one is open, so onPause can close it. */
     private PopupWindow openPopup;
-    private DockDecoration dockDecoration;
-    /** Idle time before the dock fades away while a photo wallpaper is on (config.xml, dock_hide_seconds). */
-    private long dockHideDelayMs = 60_000L;
-    private boolean isDockHidden;
-    private boolean wakeKeyConsumed;
-    private TextView photoCaption;
-    private WeatherManager weatherManager;
-    private boolean bluetoothAudioAcquired;
-    private final Runnable hideDockRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (isFinishing() || isDestroyed() || isDockHidden || dockHideDelayMs <= 0) return;
-            if (openPopup != null && openPopup.isShowing()) {
-                handler.postDelayed(this, dockHideDelayMs);
-                return;
-            }
-            if (cardPrompt != null && cardPrompt.isShowing()) {
-                handler.postDelayed(this, dockHideDelayMs);
-                return;
-            }
-            if (wallpaperManager != null && wallpaperManager.hasWallpapers()) {
-                hideDock();
-            }
-        }
-    };
-
-    private void resetDockIdleTimer() {
-        handler.removeCallbacks(hideDockRunnable);
-        if (dockHideDelayMs > 0 && wallpaperManager != null && wallpaperManager.hasWallpapers()) {
-            handler.postDelayed(hideDockRunnable, dockHideDelayMs);
-        }
-    }
-
-    private void hideDock() {
-        if (isDockHidden) return;
-        isDockHidden = true;
-        if (grid != null) {
-            grid.animate().alpha(0f).setDuration(400).start();
-        }
-        if (glass != null) {
-            glass.animate().alpha(0f).setDuration(400).start();
-        }
-        if (heroName != null) {
-            heroName.animate().alpha(0f).setDuration(400).start();
-        }
-        if (photoCaption != null && wallpaperManager != null) {
-            String caption = wallpaperManager.getCurrentCaption();
-            if (caption != null && !caption.isEmpty()) {
-                photoCaption.setText(caption);
-                photoCaption.animate().alpha(1f).setDuration(400).start();
-            }
-        }
-    }
-
-    private void showDock() {
-        boolean wasHidden = isDockHidden;
-        isDockHidden = false;
-        if (photoCaption != null) {
-            photoCaption.animate().alpha(0f).setDuration(250).start();
-        }
-        if (grid != null) {
-            if (wasHidden) {
-                grid.animate().alpha(1f).setDuration(250).start();
-            } else {
-                grid.setAlpha(1f);
-            }
-        }
-        if (glass != null && glassShown) {
-            if (wasHidden) {
-                glass.animate().alpha(1f).setDuration(250).start();
-            } else {
-                glass.setAlpha(1f);
-            }
-        }
-        if (heroName != null && heroShown) {
-            if (wasHidden) {
-                heroName.animate().alpha(1f).setDuration(250).start();
-            } else {
-                heroName.setAlpha(1f);
-            }
-        }
-        resetDockIdleTimer();
-    }
-
-    /** The photo frame's EXIF caption: shown only while the dock is hidden. */
-    private void updatePhotoCaption(String caption) {
-        if (photoCaption == null) return;
-        if (isDockHidden) {
-            if (caption != null && !caption.isEmpty()) {
-                if (photoCaption.getAlpha() > 0f) {
-                    photoCaption.animate().alpha(0f).setDuration(250).withEndAction(() -> {
-                        photoCaption.setText(caption);
-                        photoCaption.animate().alpha(1f).setDuration(350).start();
-                    }).start();
-                } else {
-                    photoCaption.setText(caption);
-                    photoCaption.animate().alpha(1f).setDuration(350).start();
-                }
-            } else {
-                photoCaption.animate().alpha(0f).setDuration(250).start();
-            }
-        } else {
-            photoCaption.setText(caption != null ? caption : "");
-        }
-    }
     /** Reorder mode is on (top-bar button). */
     private boolean reordering;
     /** Key of the tile being carried in reorder mode, or null. */
@@ -439,18 +335,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             updateClockVisibility();
         }
     };
-    /** Screen wake: re-apply the sound bar route and bring the photo frame's dock back. */
-    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                AudioSystemEnforcer.ensureAudioSystem(context, 3500L);
-                AudioSystemEnforcer.ensureAudioSystem(context, 7000L);
-                showDock();
-                resetDockIdleTimer();
-            }
-        }
-    };
     private final Runnable minuteTick = new Runnable() {
         @Override
         public void run() {
@@ -507,9 +391,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
-        wallpaperManager = new WallpaperShuffleManager(this, root, cfg.wallpaper, cfg.backgroundColor,
-                cfg.wallpaperShuffleSeconds);
-        dockHideDelayMs = cfg.dockHideSeconds > 0 ? (cfg.dockHideSeconds * 1000L) : 0L;
+        forkHome = new ForkHome(this, cfg, root);
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -520,7 +402,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambient.forceHasOverlappingRendering(false);
         ambientGlow = cfg.ambientGlow;
         appGlow = cfg.appGlow;
-        if (!ambientGlow || wallpaperManager.hasWallpapers()) ambient.setVisibility(View.GONE);
+        if (!ambientGlow || forkHome.hasWallpapers()) ambient.setVisibility(View.GONE);
         heroName = findViewById(R.id.heroName);
         hero = findViewById(R.id.hero);
         // The hero is now a group (name, and the cinematic lines): without this every fade of the default
@@ -630,10 +512,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         if (dockRow) {
-            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames,
+            DockDecoration dock = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames,
                     cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding);
-            dockDecoration.setTranslucent(wallpaperManager.hasWallpapers());
-            grid.addItemDecoration(dockDecoration);
+            forkHome.decorateDock(dock);
+            grid.addItemDecoration(dock);
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -663,8 +545,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // even when the theme requests an extra visible row below the dock.
             int shelfClearance = cfg.appLibrary ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
             // With a photo wallpaper the dock sits lower, so the picture keeps more of the screen.
-            int peekOffset = wallpaperManager.hasWallpapers()
-                    ? (int) (6 * density) : (int) (AppAdapter.BOTTOM_ROOM_DP * density);
+            int peekOffset = forkHome.bottomRoom(density);
             int want = Math.max(shelfClearance, h - dockRow - gridRows - peekOffset);
             // Where the rows cannot fit even at the smallest tile (3 rows with the title on), the title keeps its
             // room above the dock and the last rows run off the bottom instead of the title drawing over the clock.
@@ -714,14 +595,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         .setDampingRatio(advancedEffects ? 0.76f : 0.58f));
             }
         }
-
-        photoCaption = findViewById(R.id.photoCaption);
-        wallpaperManager.setOnWallpaperChangeListener(this::updatePhotoCaption);
-
-        TextView btnWeather = findViewById(R.id.btnWeather);
-        weatherManager = new WeatherManager(this, btnWeather, cfg.showWeather, cfg.weatherCity);
-        BluetoothAudioControl.acquire(this);
-        bluetoothAudioAcquired = true;
 
         btnInputs = findViewById(R.id.btnInputs);
         View btnSettings = findViewById(R.id.btnSettings);
@@ -801,20 +674,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return true;
             }
             int firstButton = btnInputs.getVisibility() == View.VISIBLE ? R.id.btnInputs : firstTopButton().getId();
-            int leftmost = btnWeather.getVisibility() == View.VISIBLE ? R.id.btnWeather : firstButton;
-            int leftButton = rtlMenuBar ? R.id.btnSettings : leftmost;
-            int rightButton = rtlMenuBar ? leftmost : R.id.btnSettings;
+            int leftButton = rtlMenuBar ? R.id.btnSettings : firstButton;
+            int rightButton = rtlMenuBar ? firstButton : R.id.btnSettings;
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return v.getId() == leftButton;
             return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v.getId() == rightButton;
         };
-        btnWeather.setOnKeyListener(pillKeys);
         btnInputs.setOnKeyListener(pillKeys);
         btnWifi.setOnKeyListener(pillKeys);
         btnSettings.setOnKeyListener(pillKeys);
         btnReorder.setOnKeyListener(pillKeys);
         btnLibraryTop.setOnKeyListener(pillKeys);
         if (advancedEffects) {
-            for (View button : new View[]{btnWeather, btnInputs, btnWifi, btnReorder, btnLibraryTop, btnSettings}) {
+            for (View button : new View[]{btnInputs, btnWifi, btnReorder, btnLibraryTop, btnSettings}) {
                 button.setOnFocusChangeListener((view, focused) -> view.animate()
                         .scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                         .setDuration(reducedMotion ? Motion.REDUCED_MS : 160).start());
@@ -844,7 +715,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.registerCallback(inputCallback, handler);
-        registerReceiver(screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
         if (cm != null) {
             cm.registerDefaultNetworkCallback(networkCallback);
             cm.registerNetworkCallback(new NetworkRequest.Builder()
@@ -919,8 +789,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
-        showDock();
-        resetDockIdleTimer();
+        forkHome.homePressed();
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -950,13 +819,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onResume() {
         super.onResume();
-        if (wallpaperManager != null) wallpaperManager.onResume();
-        if (weatherManager != null) weatherManager.onResume();
-        if (dockDecoration != null && wallpaperManager != null) {
-            dockDecoration.setTranslucent(wallpaperManager.hasWallpapers());
-        }
-        showDock();
-        resetDockIdleTimer();
+        forkHome.onResume();
         // A festival that started or ended while Home was in the background: rebuild with or without it.
         if (festive != festival.active(LocalDate.now())) {
             recreate();
@@ -1001,7 +864,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (showStats) startStats();
         sky.update();
-        AudioSystemEnforcer.ensureAudioSystem(this, 3500L);
+        forkHome.afterResume();
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
             diya.start();
@@ -1158,7 +1021,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public void onUserInteraction() {
         super.onUserInteraction();
         restartIdleClock();
-        resetDockIdleTimer();
+        forkHome.onUserInteraction();
     }
 
     private void restartIdleClock() {
@@ -1170,10 +1033,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onPause() {
         super.onPause();
         root.removeCallbacks(showIdleClock);
-        handler.removeCallbacks(hideDockRunnable);
-        showDock();
-        handler.removeCallbacks(hideDockRunnable);
-        if (wallpaperManager != null) wallpaperManager.onPause();
+        forkHome.onPause();
         endReorder();   // Home or another app while reordering keeps the order so far
         stopAmbientAnimation();
         hero.animate().cancel();
@@ -1236,16 +1096,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onDestroy() {
         super.onDestroy();
         unregisterReceiver(packageReceiver);
-        handler.removeCallbacks(hideDockRunnable);
-        if (wallpaperManager != null) wallpaperManager.onDestroy();
-        if (weatherManager != null) weatherManager.onDestroy();
-        if (bluetoothAudioAcquired) {
-            BluetoothAudioControl.release();
-            bluetoothAudioAcquired = false;
-        }
-        try {
-            unregisterReceiver(screenReceiver);
-        } catch (Exception ignored) {}
+        forkHome.onDestroy();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.unregisterCallback(inputCallback);
@@ -1287,26 +1138,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int keyCode = event.getKeyCode();
-        boolean isVolumeKey = (keyCode == KeyEvent.KEYCODE_VOLUME_UP
-                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE);
-        if (!isVolumeKey) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                resetDockIdleTimer();
-                if (wallpaperManager != null) wallpaperManager.onUserInteraction();
-                if (isDockHidden) {
-                    wakeKeyConsumed = true;
-                    showDock();
-                    return true;
-                }
-            } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                if (wakeKeyConsumed) {
-                    wakeKeyConsumed = false;
-                    return true;
-                }
-            }
-        }
+        if (forkHome.onKeyEvent(event)) return true;
         if (handleSettingsKey(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
@@ -1657,7 +1489,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     @Override
     public void onTileFocused(int position, View card) {
-        resetDockIdleTimer();
+        forkHome.onTileFocused();
         lastFocused = position;
         lastFocusedKey = adapter.keyAt(position);
         // Focus restored before the first layout (cold start): the tile has no size yet, and the glass
@@ -1763,26 +1595,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         boolean changed = !label.contentEquals(heroName.getText());
         if (cinematic && heroArtAlpha > 0f) showHeroArt(position);
 
-        if (wallpaperManager != null && wallpaperManager.hasWallpapers()) {
-            // The photograph is the backdrop: no glow, and the dock app's name in plain light type.
-            ambient.setVisibility(View.GONE);
-            ambient.setAlpha(0f);
-            heroName.setText(label);
-            heroName.setY(y);
-            heroName.setTranslationX(0f);
-            if (!heroShown) {
-                heroName.animate().alpha(1f).setDuration(reducedMotion ? 100 : 260).start();
-                heroShown = true;
-            } else if (changed) {
-                heroName.animate().alpha(0f).translationX(-12 * density).setDuration(120).withEndAction(() -> {
-                    heroName.setText(label);
-                    heroName.setY(y);
-                    heroName.setTranslationX(12 * density);
-                    heroName.animate().alpha(1f).translationX(0f).setDuration(200).start();
-                }).start();
-            }
-            return;
-        }
+        // The photograph is the backdrop: no glow, and the dock app's name in plain light type (ForkHome).
+        if (forkHome.showPhotoHero(label, y)) return;
 
         if (!animations || reducedMotion) {
             // Snap the shelf instead of sliding and fading it: each of those frames repaints the
@@ -1974,7 +1788,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * so changing apps neither repaints it on the CPU (about 11 ms) nor uploads it again.
      */
     private void setAmbient(int color) {
-        if (wallpaperManager != null && wallpaperManager.hasWallpapers()) {
+        if (forkHome.hasWallpapers()) {
             ambient.setVisibility(View.GONE);
             return;
         }
@@ -2435,6 +2249,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         };
         grid.addOnScrollListener(pendingFocusScroll);
         grid.smoothScrollToPosition(pos);
+    }
+
+    // ---- fork seam -------------------------------------------------------------------------------
+
+    /** The glass highlight is on screen, so the fork's dock can fade it and bring it back (ForkHome). */
+    boolean forkGlassShown() {
+        return glassShown;
+    }
+
+    /** A popup is open: the fork's dock idle timer waits instead of hiding the dock behind it. */
+    boolean forkModalOpen() {
+        return openPopup != null && openPopup.isShowing() || cardPrompt != null && cardPrompt.isShowing();
+    }
+
+    /** The tile the remote last focused, so the weather pill's Down key returns to it. */
+    int forkLastFocused() {
+        return lastFocused;
+    }
+
+    void forkFocusTile(int position) {
+        focusTile(position);
     }
 
     // ---- top bar ---------------------------------------------------------------------------------

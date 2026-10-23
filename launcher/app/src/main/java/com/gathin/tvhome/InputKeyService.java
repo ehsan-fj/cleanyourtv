@@ -2,10 +2,7 @@ package com.gathin.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import java.util.Collections;
@@ -17,29 +14,14 @@ import java.util.Map;
  * the stock launcher handles both, so with the stock launcher disabled the button does nothing. Buttons listed in
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
  * YouTube button that only the stock launcher answered). Every other key passes through untouched.
- *
- * <p>Also keeps the Sony Bravia Sync audio route on the external sound bar: it re-applies the audio mode whenever
- * the screen comes on while this service is running.
- *
  * Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows) enables it.
  */
 public class InputKeyService extends AccessibilityService {
 
     private static final String ACTION_VIEW_INPUTS = "com.android.tv.action.VIEW_INPUTS";
 
-    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (intent != null && Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                AudioSystemEnforcer.ensureAudioSystem(context, 3500L);
-                AudioSystemEnforcer.ensureAudioSystem(context, 7000L);
-            }
-        }
-    };
-
     private int[] inputKeycodes = new int[0];
     private Map<Integer, String> appKeys = Collections.emptyMap();
-    private boolean bluetoothAudioAcquired;
     private Map<Integer, String> appScancodes = Collections.emptyMap();
     private Map<Integer, String> holdAppKeys = Collections.emptyMap();
     private Map<Integer, String> holdAppScancodes = Collections.emptyMap();
@@ -51,10 +33,6 @@ public class InputKeyService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        registerReceiver(screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
-        AudioSystemEnforcer.ensureAudioSystem(this, 3500L);
-        BluetoothAudioControl.acquire(this);
-        bluetoothAudioAcquired = true;
         // From config.xml or a theme's config.json; theme.sh rebinds this service after a push.
         Config config = Config.load(this);
         // restore_key_services: note that this helper runs, so Home can put it back after a force stop.
@@ -106,14 +84,6 @@ public class InputKeyService extends AccessibilityService {
     @Override
     public void onDestroy() {
         if (gamepads != null) gamepads.stop();
-        try {
-            unregisterReceiver(screenReceiver);
-        } catch (Exception ignored) {
-        }
-        if (bluetoothAudioAcquired) {
-            BluetoothAudioControl.release();
-            bluetoothAudioAcquired = false;
-        }
         super.onDestroy();
     }
 

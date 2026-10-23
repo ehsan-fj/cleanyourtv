@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fork's weather pill (WeatherManager), inserted as the first child of the top bar's buttons.
+     Kept out of activity_main.xml so an upstream layout merge never touches it. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/btnWeather"
+    style="@style/TopButton"
+    android:visibility="gone"
+    android:nextFocusDown="@+id/grid" />

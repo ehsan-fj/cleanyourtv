@@ -153,16 +153,17 @@ final class Config {
     final boolean wallpaperEnabled;
     /** Full-screen picture behind the launcher, or null for the plain colour. */
     final File wallpaper;
+    /** Rotating theme images, or the single wallpaper when no collection is configured. */
+    final List<File> wallpapers;
+    final int wallpaperRotationMinutes;
+    final int wallpaperDim;
     /** The dock band's opacity in percent (config.json dock_opacity, 30-100): below 100 the wallpaper shows through. */
     final int dockOpacity;
-    /** Idle seconds before the dock auto-hides while a wallpaper is active (config.xml dock_hide_seconds); 0 keeps it. */
-    final int dockHideSeconds;
-    /** Seconds between photo changes while Home is idle (config.xml, wallpaper_shuffle_seconds). */
-    final int wallpaperShuffleSeconds;
-    /** Whether the low-power weather pill shows in the top bar (config.xml, show_weather). */
-    final boolean showWeather;
-    /** Optional weather city override, or empty to auto-detect by IP (config.xml, weather_city). */
-    final String weatherCity;
+    /**
+     * Playback order for a wallpaper collection: {@code sequential} or {@code shuffle}. Missing or
+     * invalid values keep the historical shuffle so existing themes rotate exactly as before.
+     */
+    final String wallpaperOrder;
     /** Whether the overlay file was present and parsed. */
     final boolean overlayApplied;
     /** Festive skin from a theme (festival, festival_until, greeting, accent_color); {@link Festival#NONE} if none. */
@@ -213,9 +214,8 @@ final class Config {
                    String inputUriScheme, int columns, int rowsBelowDock, boolean animations, boolean advancedEffects,
                    boolean shamsiDate, String greetingName, boolean moduleCards, boolean reducedMotion, boolean bootToLiveTv, boolean dockTitle, boolean dockRow, boolean topMenu, boolean launcherSettingsButton, boolean reorderButton, boolean showNetworkPill, boolean showInputsPill, boolean iconOnlyButtons, boolean iconOnlyInputs, boolean libraryButton, int wifiLabelWidth, boolean alwaysShowNames, boolean wallpaperTrueColor, boolean focusOvershoot, String vpnApp,
                    boolean showHomeSettingsShortcut, boolean showStats, boolean appLibrary, boolean appLibrarySelection, int backgroundColor, int skyIntensity,
-                   int[] settingsKeycodes, boolean settingsKeyPanel, boolean restoreKeyServices, boolean wallpaperEnabled, File wallpaper,
-                   int dockOpacity,
-                   int dockHideSeconds, int wallpaperShuffleSeconds, boolean showWeather, String weatherCity, boolean overlayApplied,
+                   int[] settingsKeycodes, boolean settingsKeyPanel, boolean restoreKeyServices, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
+                   int wallpaperRotationMinutes, int wallpaperDim, int dockOpacity, String wallpaperOrder, boolean overlayApplied,
                    Festival festival, int[] inputKeycodes, List<String> appKeys, String stockHomeRedirect,
                    List<RaceWeekend.Race> raceCalendar, boolean cinematicHome, boolean ambientGlow, boolean appGlow, boolean fadeRows, int homeIdleClockMinutes,
                    boolean keyFilter, boolean dockGlass, String glowStyle, boolean wallpaperCaptions,
@@ -278,11 +278,11 @@ final class Config {
         this.restoreKeyServices = restoreKeyServices;
         this.wallpaperEnabled = wallpaperEnabled;
         this.wallpaper = wallpaper;
+        this.wallpapers = Collections.unmodifiableList(wallpapers);
+        this.wallpaperRotationMinutes = wallpaperRotationMinutes;
+        this.wallpaperDim = wallpaperDim;
         this.dockOpacity = dockOpacity;
-        this.dockHideSeconds = dockHideSeconds;
-        this.wallpaperShuffleSeconds = wallpaperShuffleSeconds;
-        this.showWeather = showWeather;
-        this.weatherCity = weatherCity;
+        this.wallpaperOrder = wallpaperOrder;
         this.overlayApplied = overlayApplied;
         this.festival = festival;
         this.raceCalendar = Collections.unmodifiableList(raceCalendar);
@@ -363,10 +363,6 @@ final class Config {
         boolean library = res.getBoolean(R.bool.app_library);
         boolean librarySelection = res.getBoolean(R.bool.app_library_selection);
         int background = 0xFF000000;
-        int dockHide = res.getInteger(R.integer.dock_hide_seconds);
-        int shuffleSeconds = res.getInteger(R.integer.wallpaper_shuffle_seconds);
-        boolean showWeather = res.getBoolean(R.bool.show_weather);
-        String weatherCity = res.getString(R.string.weather_city).trim();
         int skyIntensity = res.getInteger(R.integer.sky_intensity);
         int[] settingsKeycodes = res.getIntArray(R.array.settings_key_keycodes);
         boolean settingsKeyPanel = res.getBoolean(R.bool.settings_key_panel);
@@ -446,16 +442,6 @@ final class Config {
             library = bool(json, "app_library", library);
             librarySelection = bool(json, "app_library_selection", librarySelection);
             background = color(json, "background_color", background);
-            dockHide = integer(json, "dock_hide_seconds", dockHide, 0, 86400);
-            if (json.has("dock_hide_minutes")) {
-                int minutes = integer(json, "dock_hide_minutes", -1, 0, 1440);
-                if (minutes >= 0) {
-                    dockHide = minutes * 60;
-                }
-            }
-            shuffleSeconds = integer(json, "wallpaper_shuffle_seconds", shuffleSeconds, 1, 86400);
-            showWeather = bool(json, "show_weather", showWeather);
-            weatherCity = string(json, "weather_city", weatherCity);
             skyIntensity = integer(json, "sky_intensity", skyIntensity, 0, 100);
             settingsKeycodes = intArray(json, "settings_key_keycodes", settingsKeycodes);
             settingsKeyPanel = bool(json, "settings_key_panel", settingsKeyPanel);
@@ -498,8 +484,30 @@ final class Config {
         // A theme can also switch the wallpaper off while the file is still there.
         boolean wallpaperEnabled = json == null || bool(json, "wallpaper", true);
         if (!wallpaperEnabled) wallpaper = null;
+        int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
+        int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
         int dockOpacity = json == null ? 100 : integer(json, "dock_opacity", 100, 30, 100);
         dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
+        String wallpaperOrder = json == null ? WallpaperRotation.ORDER_SHUFFLE
+                : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
+        // An unknown order must not silently change how an existing collection rotates.
+        if (!WallpaperRotation.validOrder(wallpaperOrder)) wallpaperOrder = WallpaperRotation.ORDER_SHUFFLE;
+        List<File> wallpapers = new ArrayList<>();
+        if (rotationMinutes > 0 && dir != null && wallpaperEnabled) {
+            wallpapers.addAll(WallpaperRotation.images(new File(dir, "wallpapers")));
+        }
+        if (wallpapers.isEmpty() && wallpaper != null) wallpapers.add(wallpaper);
+        // An on-TV wallpaper pick overrides the theme: a filename from the wallpapers/
+        // collection, or "none". Unset means the theme decides (off by default).
+        String wallpaperChoice = choices.getString(WALLPAPER_CHOICE_KEY, null);
+        List<File> chosen = WallpaperRotation.chosen(dir == null ? Collections.emptyList()
+                : WallpaperRotation.images(new File(dir, "wallpapers")), wallpaper, wallpaperChoice);
+        if (chosen != null) {
+            wallpapers.clear();
+            wallpapers.addAll(chosen);
+            wallpaper = chosen.isEmpty() ? null : chosen.get(0);
+            wallpaperEnabled = !chosen.isEmpty();
+        }
         // A festive skin comes only from a theme; config.xml has no festival.
         Festival festival = json == null ? Festival.NONE : Festival.parse(string(json, "festival", ""),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
@@ -510,8 +518,7 @@ final class Config {
                 Math.max(1, columns), Math.max(0, rowsBelow), animations, advancedEffects,
                 shamsi, greetingName, moduleCards, reducedMotion, bootToLiveTv, dockTitle, dockRow, topMenu, launcherSettingsButton, reorderButton, showNetworkPill, showInputsPill, iconOnlyButtons, iconOnlyInputs, libraryButton, wifiLabelWidth, alwaysShowNames, wallpaperTrueColor, focusOvershoot, vpn, homeSettings, showStats, library, librarySelection, background,
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, restoreKeyServices, wallpaperEnabled, wallpaper,
-                dockOpacity,
-                Math.max(0, dockHide), Math.max(1, shuffleSeconds), showWeather, weatherCity, applied,
+                wallpapers, rotationMinutes, wallpaperDim, dockOpacity, wallpaperOrder, applied,
                 festival, inputKeycodes, appKeys, stockHomeRedirect, json == null ? Collections.emptyList() : raceCalendar(json), cinematic, ambientGlow, appGlow, fadeRows,
                 Math.max(0, idleClockMinutes), keyFilter, dockGlass, glowStyle, wallpaperCaptions, handleViewInputs, tileMenu, dockEvenPadding, cinematicDots, cinematicWhiteFocus, wifiStatusColor, cinematicScrim, cinematicArt, wallpaperMoods, gamepadPassthrough);
     }

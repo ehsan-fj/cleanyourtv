@@ -358,12 +358,6 @@
                     android:text="@string/inputs"
                     android:drawableStart="@drawable/ic_input"
                     android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnWeather"
-                    style="@style/TopButton"
-                    android:visibility="gone"
-                    android:nextFocusDown="@+id/grid" />
             </LinearLayout>
         </RelativeLayout>
 
@@ -396,28 +390,5 @@
         android:layout_width="10dp"
         android:layout_height="10dp"
         android:alpha="0"
-        android:importantForAccessibility="no" />
-
-    <!-- Subtle photo caption (EXIF date) shown in digital photo frame mode -->
-    <TextView
-        android:id="@+id/photoCaption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginStart="56dp"
-        android:layout_marginBottom="28dp"
-        android:alpha="0"
-        android:textColor="#CCFFFFFF"
-        android:textSize="16sp"
-        android:fontFamily="@font/outfit"
-        android:fontVariationSettings="'wght' 400"
-        android:letterSpacing="0.04"
-        android:shadowColor="#B0000000"
-        android:shadowDx="0"
-        android:shadowDy="2"
-        android:shadowRadius="6"
-        android:singleLine="true"
-        android:focusable="false"
-        android:clickable="false"
         android:importantForAccessibility="no" />
 </FrameLayout>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fork's photo caption (a picture's EXIF date), shown while the dock is hidden. Kept out of
+     activity_main.xml so an upstream layout merge never touches it. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/photoCaption"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|end"
+    android:layout_marginEnd="56dp"
+    android:layout_marginBottom="28dp"
+    android:alpha="0"
+    android:textColor="#CCFFFFFF"
+    android:textSize="16sp"
+    android:fontFamily="@font/outfit"
+    android:fontVariationSettings="'wght' 400"
+    android:letterSpacing="0.04"
+    android:shadowColor="#B0000000"
+    android:shadowDx="0"
+    android:shadowDy="2"
+    android:shadowRadius="6"
+    android:singleLine="true"
+    android:focusable="false"
+    android:clickable="false"
+    android:importantForAccessibility="no" />
