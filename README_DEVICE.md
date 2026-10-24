@@ -161,10 +161,11 @@ wins over `device.json` on any key both set, so a theme push can still override 
 ### This TV's own settings: `device.json`
 Both upstream's settings (`dock_apps`, `hidden_apps`, `live_tv_package`, `columns`, `background_color`
 and the rest of the [`themes/README.md`](themes/README.md) keys) and the fork's own ones
-(`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`) live in
+(`dock_hide_seconds`, `photo_frame_idle`, `photo_frame_clock`, `wallpaper_shuffle_seconds`,
+`show_weather`, `weather_city`) live in
 [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json), pushed to the TV as
 `device.json` in the launcher's files folder. `Config` reads it over `config.xml` and under a pushed
-theme's `config.json`; `ForkConfig` reads its four keys from the same file:
+theme's `config.json`; `ForkConfig` reads its six keys from the same file:
 
 ```bash
 TV_HOST=192.168.1.40 tools/push_device_config.sh
@@ -183,6 +184,11 @@ The launcher includes an ultra-efficient, native wallpaper shuffle system design
 - **Pure Color Fidelity (Zero Tint):** The ambient accent glow from focused apps (e.g. YouTube red) is automatically disabled when wallpapers are active so photos appear with 100% natural, true colors.
 - **Translucent Glass Dock & Lowered Profile:** The dock background is a subtle 27% translucent glass band with a frosted border instead of solid black, letting the bottom of the photo show through while browsing. The dock is also positioned closer to the bottom edge.
 - **1-Minute Idle Auto-Hide (Configurable):** If the TV is left idle for **1 minute** (60 seconds, configurable), the dock, focused highlight, and app title smoothly fade out completely, giving you a full, unobstructed digital picture frame. Pressing any button on the remote instantly wakes up the UI without triggering accidental app launches.
+- **The Full Photo Frame (`photo_frame_idle`):** With this on, the idle hide goes all the way: the greeting, clock, date, weather pill and the Inputs/Ethernet/Settings buttons fade out with the dock, the 25% scrim lifts off the photo, and only the picture and its EXIF date are left. Any key except the three below brings the whole Home screen back, and the key that wakes it is not passed on, so it never moves focus or opens an app.
+  - **Remote, while the frame is up:** **Left** and **Right** step back and forward one photo. **OK** (or play/pause) stops and restarts the slideshow; the caption shows `Paused · OK to play` or `Playing` for a second and a half. Volume keys keep working and leave the frame alone.
+  - **`"photo_frame_idle": true`** in `device.json` or a theme's `config.json`; default off, so a TV without the key behaves as before.
+  - **`"photo_frame_clock": true`** keeps just the time and its AM/PM on screen, with the greeting and date gone. `false` (the default) leaves the photo completely clean. Try it: this TV runs with the clock kept.
+  - A paused slideshow stays paused until OK is pressed again, and the walk back through photos remembers the last 30.
 - **Configuring Auto-Hide Delay:**
   - **Quick CLI Tool:**
     ```bash
@@ -201,7 +207,7 @@ The launcher includes an ultra-efficient, native wallpaper shuffle system design
 - **Configuring Shuffle Interval:**
   - **In `device.json`:** `"wallpaper_shuffle_seconds": 15`, or in a theme's `config.json`.
   - **Built-in default:** 15 seconds.
-- **Apple TV-Style Contrast Scrim:** A calibrated 25% dark scrim layer is placed over wallpapers so white text (clock, date) and frosted glass pill buttons remain crisp, readable, and high-contrast regardless of photo brightness.
+- **Apple TV-Style Contrast Scrim:** A calibrated 25% dark scrim layer is placed over wallpapers so white text (clock, date) and frosted glass pill buttons remain crisp, readable, and high-contrast regardless of photo brightness. In the full photo frame the scrim fades off, so the picture shows at its true brightness; the caption keeps a text shadow so it stays readable on a bright photo.
 - **Subtle Photo Caption (EXIF Date & Location):** When the dock auto-hides into digital photo frame mode, an unobtrusive caption (e.g. `24 December 2023`) automatically fades into the bottom-right corner. It extracts original photo capture dates directly from EXIF metadata (`DateTimeOriginal` / `DateTime`) and formats them cleanly. Pressing any remote button fades the caption out and brings the dock back.
 - **Resource Efficiency & Zero Background Draw:**
   - Decodes images asynchronously on a single background worker thread using `RGB_565` format (~4 MB RAM footprint at rest, ~8 MB peak during crossfade).
@@ -211,7 +217,7 @@ The launcher includes an ultra-efficient, native wallpaper shuffle system design
 
 ### Pushing or Updating Photos:
 
-Use the bundled `tools/push_wallpapers.sh` script to optimize (auto-orient, Lanczos downscale to 4K [3840×2160], compress while preserving EXIF timestamps) and transfer photos in seconds: The TV keeps these as the master copies; the launcher decodes each one down to 1920×1080 at display time, so a 4K file costs storage only, not RAM:
+Use the bundled `tools/push_wallpapers.sh` script to optimize (auto-orient, Lanczos downscale to 4K [3840×2160], compress while preserving EXIF timestamps) and transfer photos in seconds. The TV keeps these as the master copies; the launcher decodes each one down to 1920×1080 at display time, so a 4K file costs storage only, not RAM:
 
 ```bash
 # Push default family_photo/ directory:
@@ -285,9 +291,9 @@ file**, not in an upstream one.
 |---|---|
 | [`MainActivity.java`](launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java) | Upstream's Home: layout, focus, DPAD key dispatching, idle clock, top bar, hero shelf. The fork's edits are the `forkHome` field and its hook calls, plus a few `fork*` accessors at the bottom. |
 | [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java) | Upstream's settings: `res/values/config.xml`, overlaid by `device.json` and then by `/sdcard/Android/data/com.gathin.tvhome/files/config.json` (a theme wins on any key both set). One localized patch removes the wallpaper-rotation fields and their parsing (the photo engine owns the background); the rest of the file is upstream's. |
-| [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from the same `device.json` under a theme's `config.json`. |
-| [`ForkHome.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkHome.java) | Everything the fork adds to Home: the photo engine and its EXIF caption, the dock auto-hide, the weather pill, the larger header type and pill metrics, the Bravia Sync route, the Bluetooth hand-off. |
-| [`WallpaperShuffleManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WallpaperShuffleManager.java) | Background photo engine. Scales photos to fit the display (`ScaleType.FIT_CENTER`), decodes `RGB_565` bitmaps on a worker thread with 4K detection, performs crossfades, handles EXIF orientation and timestamp captions, and pauses completely when Home is in the background. |
+| [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `photo_frame_idle`, `photo_frame_clock`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from the same `device.json` under a theme's `config.json`. |
+| [`ForkHome.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkHome.java) | Everything the fork adds to Home: the photo engine and its EXIF caption, the dock auto-hide, the full photo frame and its Left/Right/OK controls (`frameAction`, pinned by `ForkFrameActionTest`), the weather pill, the larger header type and pill metrics, the Bravia Sync route, the Bluetooth hand-off. |
+| [`WallpaperShuffleManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WallpaperShuffleManager.java) | Background photo engine. Scales photos to fit the display (`ScaleType.FIT_CENTER`), decodes `RGB_565` bitmaps on a worker thread at the display's own size (1920×1080 here), performs crossfades, steps forward and back through the last 30 photos at the remote's bidding, pauses the idle countdown when asked, handles EXIF orientation and timestamp captions, and pauses completely when Home is in the background. |
 | [`WeatherManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WeatherManager.java) | Ultra-low-power weather pill. Queries `wttr.in`, caches responses in `SharedPreferences` for 45 minutes, handles manual click refreshes, and runs zero background processes. |
 | [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java) | Upstream's dock band, plus `setTranslucent` so a photo shows through it (`ForkHome.decorateDock`). |
 | [`AppAdapter.java`](launcher/app/src/main/java/com/gathin/tvhome/AppAdapter.java) | Upstream's TV Leanback banner loader, focus scale animations, launch intents. |

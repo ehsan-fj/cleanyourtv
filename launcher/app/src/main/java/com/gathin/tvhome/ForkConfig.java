@@ -33,6 +33,10 @@ final class ForkConfig {
 
     /** Idle seconds before the dock fades while a photo wallpaper is on; 0 keeps it. */
     final int dockHideSeconds;
+    /** After the dock fades, fade the top bar and the header too, leaving the photo and its caption. */
+    final boolean photoFrameIdle;
+    /** In the photo frame, keep the time and its AM/PM on screen, with the date and greeting gone. */
+    final boolean photoFrameClock;
     /** Seconds between photo changes while Home is idle. */
     final int wallpaperShuffleSeconds;
     /** Whether the low-power weather pill shows in the top bar. */
@@ -40,8 +44,11 @@ final class ForkConfig {
     /** City for the weather pill; empty lets wttr.in guess from the IP. */
     final String weatherCity;
 
-    private ForkConfig(int dockHideSeconds, int wallpaperShuffleSeconds, boolean showWeather, String weatherCity) {
+    private ForkConfig(int dockHideSeconds, boolean photoFrameIdle, boolean photoFrameClock,
+                       int wallpaperShuffleSeconds, boolean showWeather, String weatherCity) {
         this.dockHideSeconds = dockHideSeconds;
+        this.photoFrameIdle = photoFrameIdle;
+        this.photoFrameClock = photoFrameClock;
         this.wallpaperShuffleSeconds = wallpaperShuffleSeconds;
         this.showWeather = showWeather;
         this.weatherCity = weatherCity;
@@ -49,6 +56,8 @@ final class ForkConfig {
 
     static ForkConfig load(Context ctx) {
         int dockHide = 60;
+        boolean frameIdle = false;
+        boolean frameClock = false;
         int shuffle = 15;
         boolean weather = true;
         String city = "";
@@ -56,6 +65,8 @@ final class ForkConfig {
         JSONObject device = readDevice(ctx);
         if (device != null) {
             dockHide = seconds(device, dockHide);
+            frameIdle = bool(device, "photo_frame_idle", frameIdle);
+            frameClock = bool(device, "photo_frame_clock", frameClock);
             shuffle = integer(device, "wallpaper_shuffle_seconds", shuffle, 1, 86400);
             weather = bool(device, "show_weather", weather);
             city = string(device, "weather_city", city);
@@ -63,11 +74,13 @@ final class ForkConfig {
         JSONObject theme = readTheme(ctx);
         if (theme != null) {
             dockHide = seconds(theme, dockHide);
+            frameIdle = bool(theme, "photo_frame_idle", frameIdle);
+            frameClock = bool(theme, "photo_frame_clock", frameClock);
             shuffle = integer(theme, "wallpaper_shuffle_seconds", shuffle, 1, 86400);
             weather = bool(theme, "show_weather", weather);
             city = string(theme, "weather_city", city);
         }
-        return new ForkConfig(dockHide, shuffle, weather, city);
+        return new ForkConfig(dockHide, frameIdle, frameClock, shuffle, weather, city);
     }
 
     /** dock_hide_seconds, with dock_hide_minutes accepted as an alias that wins when both are present. */

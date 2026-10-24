@@ -1,10 +1,13 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.ExifInterface;
 import android.os.Environment;
@@ -19,6 +22,7 @@ import android.widget.ImageView;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -47,6 +51,10 @@ public class WallpaperShuffleManager {
     private final ImageView wallA;
     private final ImageView wallB;
     private final View scrim;
+    /** Scrim opacity, 0-255: 0x40 is the 25% black that keeps the white clock and pills readable. */
+    private static final int SCRIM_ALPHA = 0x40;
+    private int scrimAlpha = SCRIM_ALPHA;
+    private ValueAnimator scrimFade;
     private final File singleWallpaper;
     private final long idleIntervalMs;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -66,6 +74,49 @@ public class WallpaperShuffleManager {
     private boolean isPaused = true;
     private boolean isTransitioning = false;
     private File lastShownFile = null;
+    /** Photos stepped back from, newest last, so the remote's Left can walk back through them. */
+    private final ArrayDeque<File> history = new ArrayDeque<>();
+    /** True while the owner paused the slideshow: the idle countdown stops, the photo stays. */
+    private boolean slideshowPaused = false;
+
+    /** How many photos Left can walk back through before the oldest is forgotten. */
+    private static final int HISTORY_LIMIT = 30;
+
+    /** The photo frame is on screen: no scrim over the picture, since no text sits on it. */
+    public void setFrameMode(boolean frame) {
+        fadeScrim(frame ? 0 : SCRIM_ALPHA);
+    }
+
+    /**
+     * Fade the scrim's own colour, never the view's alpha: on this TV a full-screen view whose alpha
+     * animates keeps an extra full-screen buffer, about 10 MB, for as long as it stays transparent.
+     * The colour fade looks the same and costs nothing.
+     */
+    private void fadeScrim(int target) {
+        if (scrimFade != null) scrimFade.cancel();
+        if (!(scrim.getBackground() instanceof ColorDrawable)) {
+            scrim.setAlpha(target == 0 ? 0f : 1f);
+            return;
+        }
+        final ColorDrawable colour = (ColorDrawable) scrim.getBackground();
+        scrimFade = ValueAnimator.ofInt(scrimAlpha, target);
+        scrimFade.setDuration(FADE_DURATION_MS);
+        scrimFade.addUpdateListener(animation -> {
+            scrimAlpha = (int) animation.getAnimatedValue();
+            colour.setColor(Color.argb(scrimAlpha, 0, 0, 0));
+        });
+        scrimFade.start();
+    }
+
+    public boolean isSlideshowPaused() {
+        return slideshowPaused;
+    }
+
+    /** Pushing OK in the photo frame: stop or restart the idle countdown, keep the photo. */
+    public void setSlideshowPaused(boolean paused) {
+        slideshowPaused = paused;
+        resetIdleTimer();
+    }
 
     public void setOnWallpaperChangeListener(OnWallpaperChangeListener listener) {
         this.wallpaperChangeListener = listener;
@@ -78,7 +129,7 @@ public class WallpaperShuffleManager {
     private final Runnable idleRunnable = new Runnable() {
         @Override
         public void run() {
-            if (isPaused) return;
+            if (isPaused || slideshowPaused) return;
             shuffleNext(true);
             handler.postDelayed(this, idleIntervalMs);
         }
@@ -108,7 +159,7 @@ public class WallpaperShuffleManager {
         // Apple TV-style dark scrim so white clock, date, and pill buttons stay crisp and readable
         scrim = new View(activity);
         scrim.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        scrim.setBackgroundColor(0x40000000); // 25% black scrim
+        scrim.setBackgroundColor(Color.argb(SCRIM_ALPHA, 0, 0, 0)); // 25% black scrim
 
         container.addView(wallA);
         container.addView(wallB);
@@ -197,6 +248,7 @@ public class WallpaperShuffleManager {
         isPaused = true;
         handler.removeCallbacks(idleRunnable);
         executor.shutdownNow();
+        if (scrimFade != null) scrimFade.cancel();
         wallA.animate().cancel();
         wallB.animate().cancel();
         recycleView(wallA);
@@ -205,7 +257,7 @@ public class WallpaperShuffleManager {
 
     private void resetIdleTimer() {
         handler.removeCallbacks(idleRunnable);
-        if (playlist.size() > 1) {
+        if (playlist.size() > 1 && !slideshowPaused) {
             handler.postDelayed(idleRunnable, idleIntervalMs);
         }
     }
@@ -233,6 +285,38 @@ public class WallpaperShuffleManager {
         }
 
         File fileToLoad = playlist.get(playlistIndex++);
+        remember(lastShownFile);
+        load(fileToLoad, animate);
+    }
+
+    /** The remote's Right in the photo frame: the next photo, at once. */
+    public synchronized void showNext() {
+        if (isPaused || isTransitioning) return;
+        shuffleNext(true);
+        resetIdleTimer();
+    }
+
+    /** The remote's Left in the photo frame: back to the photo before this one. */
+    public synchronized void showPrevious() {
+        if (isPaused || isTransitioning) return;
+        File previous = history.pollLast();
+        // A photo deleted from the card drops out of the walk back; the next press tries the one before it.
+        while (previous != null && !(previous.isFile() && previous.length() > 0)) {
+            previous = history.pollLast();
+        }
+        if (previous == null) return;
+        load(previous, true);
+        resetIdleTimer();
+    }
+
+    private void remember(File file) {
+        if (file == null) return;
+        if (history.size() >= HISTORY_LIMIT) history.removeFirst();
+        history.addLast(file);
+    }
+
+    /** Decode one photo and put it on screen; the tail shuffleNext and showPrevious share. */
+    private void load(File fileToLoad, boolean animate) {
         lastShownFile = fileToLoad;
         isTransitioning = true;
 

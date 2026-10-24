@@ -18,6 +18,9 @@ import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Everything this fork adds on top of upstream Home, kept in one file so {@code git merge upstream/main}
  * only has to reconcile a handful of hook calls in {@link MainActivity}:
@@ -49,6 +52,12 @@ final class ForkHome {
     private final float density;
     /** Idle time before the dock fades away while a photo wallpaper is on; 0 keeps it. */
     private final long dockHideDelayMs;
+    /** After the dock fades, the whole photo frame: header and top bar too, then Left/Right/OK step photos. */
+    private final boolean photoFrameIdle;
+    /** In the photo frame, leave the time and its AM/PM on screen. */
+    private final boolean photoFrameClock;
+    /** The views the photo frame fades: the header (all of it, or all but the clock) and the top bar. */
+    private final List<View> frameChrome = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final WallpaperShuffleManager wallpaper;
@@ -56,9 +65,14 @@ final class ForkHome {
     private DockDecoration dockDecoration;
     private boolean isDockHidden;
     private boolean wakeKeyConsumed;
+    /** A photo-frame key (Left, Right, OK) was taken, so its release must be taken too. */
+    private boolean frameKeyConsumed;
     /** The photo-mode hero name is on screen (upstream's heroShown belongs to its shelf). */
     private boolean heroShown;
     private boolean bluetoothAudioAcquired;
+
+    /** After a "Paused"/"Playing" note, put the photo's own caption back. */
+    private final Runnable restoreCaption;
 
     private final Runnable hideDockRunnable = new Runnable() {
         @Override
@@ -98,14 +112,18 @@ final class ForkHome {
 
         ForkConfig fork = ForkConfig.load(activity);
         this.dockHideDelayMs = fork.dockHideSeconds > 0 ? fork.dockHideSeconds * 1000L : 0L;
+        this.photoFrameIdle = fork.photoFrameIdle;
+        this.photoFrameClock = fork.photoFrameClock;
 
         this.wallpaper = new WallpaperShuffleManager(activity, root, cfg.wallpaper, cfg.backgroundColor,
                 fork.wallpaperShuffleSeconds);
+        this.restoreCaption = () -> updatePhotoCaption(this.wallpaper.getCurrentCaption());
         this.photoCaption = buildPhotoCaption();
         this.weatherPill = buildWeatherPill();
         wallpaper.setOnWallpaperChangeListener(this::updatePhotoCaption);
         this.weather = new WeatherManager(activity, weatherPill, fork.showWeather, fork.weatherCity);
 
+        collectFrameChrome();
         applyPillMetrics();
         applyTypography();
         BluetoothAudioControl.acquire(activity);
@@ -146,6 +164,7 @@ final class ForkHome {
 
     void onPause() {
         handler.removeCallbacks(hideDockRunnable);
+        handler.removeCallbacks(restoreCaption);
         showDock();
         handler.removeCallbacks(hideDockRunnable);
         wallpaper.onPause();
@@ -153,6 +172,7 @@ final class ForkHome {
 
     void onDestroy() {
         handler.removeCallbacks(hideDockRunnable);
+        handler.removeCallbacks(restoreCaption);
         wallpaper.onDestroy();
         weather.onDestroy();
         if (bluetoothAudioAcquired) {
@@ -183,15 +203,83 @@ final class ForkHome {
             resetDockIdleTimer();
             wallpaper.onUserInteraction();
             if (isDockHidden) {
+                // The photo frame: Left/Right step the photos and OK pauses, before anything wakes Home.
+                if (photoFrameIdle) {
+                    int action = frameAction(keyCode, event.getAction());
+                    if (action == FRAME_LEFT || action == FRAME_RIGHT || action == FRAME_PAUSE) {
+                        frameKeyConsumed = true;
+                        onFrameAction(action);
+                        return true;
+                    }
+                }
                 wakeKeyConsumed = true;
                 showDock();
                 return true;
             }
-        } else if (event.getAction() == KeyEvent.ACTION_UP && wakeKeyConsumed) {
-            wakeKeyConsumed = false;
-            return true;
+        } else if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (wakeKeyConsumed) {
+                wakeKeyConsumed = false;
+                return true;
+            }
+            if (frameKeyConsumed) {
+                frameKeyConsumed = false;
+                return true;
+            }
         }
         return false;
+    }
+
+    // ---- the photo frame's keys ------------------------------------------------------------------
+
+    static final int FRAME_NONE = 0;
+    static final int FRAME_LEFT = 1;
+    static final int FRAME_RIGHT = 2;
+    static final int FRAME_PAUSE = 3;
+    static final int FRAME_WAKE = 4;
+
+    /**
+     * What a key does while the photo frame holds the screen. Static and free of Android calls so a
+     * plain JVM test can pin the layout: Left and Right step photos, OK and play/pause pause the
+     * slideshow, every other key only wakes Home.
+     */
+    static int frameAction(int keyCode, int action) {
+        if (action != KeyEvent.ACTION_DOWN) return FRAME_NONE;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return FRAME_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return FRAME_RIGHT;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_SPACE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                return FRAME_PAUSE;
+            default:
+                return FRAME_WAKE;
+        }
+    }
+
+    private void onFrameAction(int action) {
+        if (action == FRAME_LEFT) {
+            wallpaper.showPrevious();
+        } else if (action == FRAME_RIGHT) {
+            wallpaper.showNext();
+        } else if (action == FRAME_PAUSE) {
+            boolean paused = !wallpaper.isSlideshowPaused();
+            wallpaper.setSlideshowPaused(paused);
+            flashCaption(activity.getString(paused ? R.string.photo_frame_paused : R.string.photo_frame_playing));
+        }
+    }
+
+    /** Show a short note in the caption's place, then put the photo's own caption back. */
+    private void flashCaption(String text) {
+        if (photoCaption == null) return;
+        photoCaption.animate().cancel();
+        photoCaption.setText(text);
+        photoCaption.setAlpha(1f);
+        handler.removeCallbacks(restoreCaption);
+        handler.postDelayed(restoreCaption, 1500);
     }
 
     /** Any tile focus resets the idle countdown. */
@@ -258,6 +346,11 @@ final class ForkHome {
         if (grid != null) grid.animate().alpha(0f).setDuration(400).start();
         if (glass != null) glass.animate().alpha(0f).setDuration(400).start();
         if (hero != null && heroShown) hero.animate().alpha(0f).setDuration(400).start();
+        if (photoFrameIdle) {
+            // The whole frame: header and top bar go too, and the scrim over the photo lifts.
+            for (View view : frameChrome) view.animate().alpha(0f).setDuration(400).start();
+            wallpaper.setFrameMode(true);
+        }
         String caption = wallpaper.getCurrentCaption();
         if (caption != null && !caption.isEmpty()) {
             photoCaption.setText(caption);
@@ -268,6 +361,7 @@ final class ForkHome {
     private void showDock() {
         boolean wasHidden = isDockHidden;
         isDockHidden = false;
+        handler.removeCallbacks(restoreCaption);
         photoCaption.animate().alpha(0f).setDuration(250).start();
         if (grid != null) {
             if (wasHidden) grid.animate().alpha(1f).setDuration(250).start();
@@ -281,6 +375,10 @@ final class ForkHome {
             hero.animate().cancel();
             if (wasHidden) hero.animate().alpha(1f).setDuration(250).start();
             else hero.setAlpha(1f);
+        }
+        if (wasHidden && photoFrameIdle) {
+            for (View view : frameChrome) view.animate().alpha(1f).setDuration(250).start();
+            wallpaper.setFrameMode(false);
         }
         resetDockIdleTimer();
     }
@@ -308,6 +406,37 @@ final class ForkHome {
     }
 
     // ---- the fork's widgets and type -------------------------------------------------------------
+
+    /**
+     * The chrome the photo frame hides once the dock has gone: the whole header, or with
+     * {@code photo_frame_clock} the greeting and the date around the time, plus the stats line and
+     * the top bar's buttons. Alpha only, so nothing moves and the clock stays exactly where it was.
+     */
+    private void collectFrameChrome() {
+        if (!photoFrameIdle) return;
+        if (!photoFrameClock) {
+            addChrome(root.findViewById(R.id.leftBlock));
+        } else {
+            addChrome(root.findViewById(R.id.greeting));
+            View clock = root.findViewById(R.id.clock);
+            if (clock != null && clock.getParent() instanceof ViewGroup) {
+                ViewGroup row = (ViewGroup) clock.getParent();
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    View child = row.getChildAt(i);
+                    // The time and its AM/PM are the row's only TextViews: the divider (a plain View)
+                    // and the date block (a group) go with the rest of the header.
+                    if (child instanceof TextView) continue;
+                    addChrome(child);
+                }
+            }
+        }
+        addChrome(root.findViewById(R.id.stats));
+        addChrome(root.findViewById(R.id.topButtons));
+    }
+
+    private void addChrome(View view) {
+        if (view != null && !frameChrome.contains(view)) frameChrome.add(view);
+    }
 
     /** The weather pill, as the top row's first button (last in a right-to-left layout). */
     private TextView buildWeatherPill() {

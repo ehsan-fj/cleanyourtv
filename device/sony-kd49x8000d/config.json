@@ -11,6 +11,8 @@
   ],
   "live_tv_package": "com.sony.dtv.tvx",
   "dock_hide_seconds": 60,
+  "photo_frame_idle": true,
+  "photo_frame_clock": true,
   "wallpaper_shuffle_seconds": 15,
   "show_weather": true,
   "weather_city": "Wellington, New Zealand"

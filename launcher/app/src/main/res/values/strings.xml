@@ -140,4 +140,7 @@
     <!-- Cinematic top shelf (cinematic_home): the line under the focused dock app's name; %1$s is when it was
          last opened, e.g. "5 minutes ago" or "yesterday, 9:40 pm". -->
     <string name="last_opened">Last opened %1$s</string>
+    <!-- The photo frame's own notes, shown in the caption's place after OK pauses or restarts the slideshow. -->
+    <string name="photo_frame_paused">Paused · OK to play</string>
+    <string name="photo_frame_playing">Playing</string>
 </resources>
