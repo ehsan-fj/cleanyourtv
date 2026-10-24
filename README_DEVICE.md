@@ -171,6 +171,27 @@ theme's `config.json`; `ForkConfig` reads its six keys from the same file:
 TV_HOST=192.168.1.40 tools/push_device_config.sh
 ```
 
+### Keeping the tile order: `setup-order.txt`
+The one piece of setup only the launcher holds is the owner's own tile order (`order.txt` in the app's
+private files); `device.json` on the host already carries the dock, the hidden apps and everything else.
+A reinstall wipes the private files, and that is how an earlier one lost the custom order, so the
+launcher keeps a plain copy beside its other files:
+
+```text
+/sdcard/Android/data/com.gathin.tvhome/files/setup-order.txt
+```
+
+It is rewritten on every launch and every reorder, in `order.txt`'s own format, with no permission and
+no new state. Pull it into the repo before uninstalling or flashing:
+
+```bash
+TV_HOST=192.168.1.40 tools/venv/bin/python -I tools/tv.py \
+  'cat /sdcard/Android/data/com.gathin.tvhome/files/setup-order.txt' > backup/setup-order.txt
+```
+
+After a reinstall, push that file back to the same path and start the launcher once: it puts the order
+in place before reading it, and Home comes back in the owner's order. (`backup/` is gitignored.)
+
 ---
 
 ## 7. Dynamic Wallpaper Shuffle (Family Photos & Screen Saver)
@@ -245,7 +266,15 @@ A frosted glass pill in the top-right bar (e.g. `☀️ 15°C`) showing current 
 - **Zero Ongoing Power / Zero Wakeups:** Runs entirely on-demand with a 45-minute cache in `SharedPreferences`. When you are in YouTube, Netflix, or watching TV, the weather service performs **zero background polling**.
 - **Instant Invalidation:** Changing the city immediately invalidates cached data so updates show up without waiting for the 45-minute window to lapse.
 - **No API Keys or Paid Accounts:** Queries `wttr.in/Wellington%2C+New+Zealand?format=j1`.
-- **Interactive Details:** Clicking or selecting the weather pill with the remote displays an instant Android Toast with full condition details (e.g. `Wellington, New Zealand: 15°C, Sunny`).
+- **Interactive Details:** Clicking or selecting the weather pill with the remote displays an instant Android Toast with the condition, today's high and low, the best chance of rain and how old the reading is, all from the cache it already holds — no second request. On the TV:
+
+  ```text
+  Wellington, New Zealand: 15°C, Sunny
+  High 15° · Low 13° · rain 12% · updated just now
+  ```
+
+  A field the payload does not carry simply drops out, and the age is counted at the click, so a
+  cache from 40 minutes ago says `updated 40 min ago`.
 - **Configuration:**
   - Toggled with `"show_weather": true/false` in `device.json` or a theme's `config.json`; on by default.
   - The city is `"weather_city": "Wellington, New Zealand"` in the same files.
@@ -294,7 +323,8 @@ file**, not in an upstream one.
 | [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `photo_frame_idle`, `photo_frame_clock`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from the same `device.json` under a theme's `config.json`. |
 | [`ForkHome.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkHome.java) | Everything the fork adds to Home: the photo engine and its EXIF caption, the dock auto-hide, the full photo frame and its Left/Right/OK controls (`frameAction`, pinned by `ForkFrameActionTest`), the weather pill, the larger header type and pill metrics, the Bravia Sync route, the Bluetooth hand-off. |
 | [`WallpaperShuffleManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WallpaperShuffleManager.java) | Background photo engine. Scales photos to fit the display (`ScaleType.FIT_CENTER`), decodes `RGB_565` bitmaps on a worker thread at the display's own size (1920×1080 here), performs crossfades, steps forward and back through the last 30 photos at the remote's bidding, pauses the idle countdown when asked, handles EXIF orientation and timestamp captions, and pauses completely when Home is in the background. |
-| [`WeatherManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WeatherManager.java) | Ultra-low-power weather pill. Queries `wttr.in`, caches responses in `SharedPreferences` for 45 minutes, handles manual click refreshes, and runs zero background processes. |
+| [`WeatherManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WeatherManager.java) | Ultra-low-power weather pill. Queries `wttr.in`, caches the reading, today's high and low and the chance of rain in `SharedPreferences` for 45 minutes, builds the click's detail line from that cache (age counted at the click), handles manual click refreshes, and runs zero background processes. |
+| [`Setup.java`](launcher/app/src/main/java/com/gathin/tvhome/Setup.java) | Keeps `order.txt` mirrored as `setup-order.txt` in the app's external files folder, so a host can pull the tile order before a reinstall, and puts a pushed-back copy in place when the private files are gone. A plain copy, no new format, no permission. |
 | [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java) | Upstream's dock band, plus `setTranslucent` so a photo shows through it (`ForkHome.decorateDock`). |
 | [`AppAdapter.java`](launcher/app/src/main/java/com/gathin/tvhome/AppAdapter.java) | Upstream's TV Leanback banner loader, focus scale animations, launch intents. |
 | [`AudioSystemEnforcer.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSystemEnforcer.java) | Connects to Sony's `BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`) to switch audio output to the external sound bar (mode 1) with 3.5s/7s waking delays. When A2DP headphones are connected it keeps mode 0 (TV speakers) so the sound bar stays quiet. |
