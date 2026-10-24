@@ -38,6 +38,8 @@ final class ForkHome {
     private final FrameLayout root;
     private final RecyclerView grid;
     private final View glass;
+    /** Upstream's shelf group: activity_main.xml ships it at alpha 0, so photo mode raises it here. */
+    private final View hero;
     private final TextView heroName;
     private final View ambient;
     private final TextView photoCaption;
@@ -90,6 +92,7 @@ final class ForkHome {
         this.advancedEffects = cfg.animations && cfg.advancedEffects;
         this.grid = root.findViewById(R.id.grid);
         this.glass = root.findViewById(R.id.glass);
+        this.hero = root.findViewById(R.id.hero);
         this.heroName = root.findViewById(R.id.heroName);
         this.ambient = root.findViewById(R.id.ambient);
 
@@ -210,19 +213,32 @@ final class ForkHome {
         boolean changed = !label.contentEquals(heroName.getText());
         ambient.setVisibility(View.GONE);
         ambient.setAlpha(0f);
-        heroName.setText(label);
-        heroName.setY(y);
+        // Upstream moves and fades the whole shelf group; the layout leaves that group at alpha 0, so
+        // photo mode has to raise it itself or the name stays invisible (#fork). The slide-out stays
+        // on the text, so the group's position is the only thing shared with upstream's shelf.
+        hero.setY(y);
         heroName.setTranslationX(0f);
         if (!heroShown) {
-            heroName.animate().alpha(1f).setDuration(reducedMotion ? 100 : 260).start();
+            hero.animate().cancel();
+            hero.setAlpha(0f);
+            heroName.setText(label);
+            heroName.setAlpha(1f);
+            hero.animate().alpha(1f).setDuration(reducedMotion ? 100 : 260).start();
             heroShown = true;
-        } else if (changed) {
-            heroName.animate().alpha(0f).translationX(-12 * density).setDuration(120).withEndAction(() -> {
-                heroName.setText(label);
-                heroName.setY(y);
-                heroName.setTranslationX(12 * density);
-                heroName.animate().alpha(1f).translationX(0f).setDuration(200).start();
-            }).start();
+        } else {
+            // A grid tile or a reload may have hidden the group (showGlowOnly, reloadApps); bring it
+            // back without a fade, as upstream does for its own shelf.
+            hero.animate().cancel();
+            if (!isDockHidden) hero.setAlpha(1f);
+            if (changed) {
+                heroName.animate().alpha(0f).translationX(-12 * density).setDuration(120).withEndAction(() -> {
+                    heroName.setText(label);
+                    heroName.setTranslationX(12 * density);
+                    heroName.animate().alpha(1f).translationX(0f).setDuration(200).start();
+                }).start();
+            } else {
+                heroName.setAlpha(1f);
+            }
         }
         return true;
     }
@@ -241,7 +257,7 @@ final class ForkHome {
         isDockHidden = true;
         if (grid != null) grid.animate().alpha(0f).setDuration(400).start();
         if (glass != null) glass.animate().alpha(0f).setDuration(400).start();
-        if (heroName != null) heroName.animate().alpha(0f).setDuration(400).start();
+        if (hero != null && heroShown) hero.animate().alpha(0f).setDuration(400).start();
         String caption = wallpaper.getCurrentCaption();
         if (caption != null && !caption.isEmpty()) {
             photoCaption.setText(caption);
@@ -261,9 +277,10 @@ final class ForkHome {
             if (wasHidden) glass.animate().alpha(1f).setDuration(250).start();
             else glass.setAlpha(1f);
         }
-        if (heroName != null && heroShown) {
-            if (wasHidden) heroName.animate().alpha(1f).setDuration(250).start();
-            else heroName.setAlpha(1f);
+        if (hero != null && heroShown) {
+            hero.animate().cancel();
+            if (wasHidden) hero.animate().alpha(1f).setDuration(250).start();
+            else hero.setAlpha(1f);
         }
         resetDockIdleTimer();
     }
