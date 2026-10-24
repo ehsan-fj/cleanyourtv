@@ -463,6 +463,16 @@ final class ForkHome {
         return pill;
     }
 
+    /**
+     * The top bar's left end, for upstream's edge guard in MainActivity: the weather pill is inserted
+     * before Inputs, so it is the end of the row whenever it is showing. Without this, Left on Inputs
+     * is swallowed as "already at the left edge" and the pill is only reachable from below.
+     */
+    int forkTopBarLeftEnd(int upstreamLeft) {
+        return weatherPill != null && weatherPill.getVisibility() == View.VISIBLE
+                ? weatherPill.getId() : upstreamLeft;
+    }
+
     private TextView buildPhotoCaption() {
         TextView caption = (TextView) activity.getLayoutInflater()
                 .inflate(R.layout.fork_photo_caption, root, false);
