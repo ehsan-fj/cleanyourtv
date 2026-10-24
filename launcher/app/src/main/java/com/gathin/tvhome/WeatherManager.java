@@ -36,6 +36,14 @@ public class WeatherManager {
     private static final String KEY_DETAILS = "details";
     private static final String KEY_TIMESTAMP = "timestamp";
     private static final String KEY_CITY = "city";
+    /** The nearest area's own name, for a TV with no weather_city set. */
+    private static final String KEY_AREA = "area";
+    /** The detail line's parts, cached separately so "updated 12 min ago" is counted at the click. */
+    private static final String KEY_TEMP = "temp";
+    private static final String KEY_CONDITION = "condition";
+    private static final String KEY_HIGH = "high";
+    private static final String KEY_LOW = "low";
+    private static final String KEY_RAIN = "rain";
     private static final long CACHE_DURATION_MS = 45 * 60 * 1000L; // 45 minutes
     private static final long MIN_REFRESH_INTERVAL_MS = 5 * 60 * 1000L; // 5 min for manual click refresh
 
@@ -47,7 +55,6 @@ public class WeatherManager {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private boolean isFetching = false;
-    private String currentDetails = null;
 
     public WeatherManager(Activity activity, TextView weatherButton, boolean enabled, String city) {
         this.activity = activity;
@@ -64,7 +71,7 @@ public class WeatherManager {
         String cachedCity = prefs.getString(KEY_CITY, "");
         boolean cityChanged = !cachedCity.equalsIgnoreCase(this.city);
         if (cityChanged) {
-            prefs.edit().remove(KEY_SUMMARY).remove(KEY_DETAILS).remove(KEY_TIMESTAMP).apply();
+            prefs.edit().clear().apply();
             fetchWeatherAsync();
         } else {
             // Show cached weather immediately if available
@@ -76,8 +83,9 @@ public class WeatherManager {
         }
 
         weatherButton.setOnClickListener(v -> {
-            if (currentDetails != null && !currentDetails.isEmpty()) {
-                Toast.makeText(activity, currentDetails, Toast.LENGTH_SHORT).show();
+            String details = detailsFromCache();
+            if (details != null && !details.isEmpty()) {
+                Toast.makeText(activity, details, Toast.LENGTH_LONG).show();
             }
             long lastFetch = prefs.getLong(KEY_TIMESTAMP, 0L);
             if (System.currentTimeMillis() - lastFetch > MIN_REFRESH_INTERVAL_MS) {
@@ -91,7 +99,7 @@ public class WeatherManager {
         String cachedCity = prefs.getString(KEY_CITY, "");
         boolean cityChanged = !cachedCity.equalsIgnoreCase(this.city);
         if (cityChanged) {
-            prefs.edit().remove(KEY_SUMMARY).remove(KEY_DETAILS).remove(KEY_TIMESTAMP).apply();
+            prefs.edit().clear().apply();
             fetchWeatherAsync();
         } else {
             showCachedWeather();
@@ -108,12 +116,74 @@ public class WeatherManager {
 
     private void showCachedWeather() {
         String summary = prefs.getString(KEY_SUMMARY, null);
-        String details = prefs.getString(KEY_DETAILS, null);
         if (summary != null && !summary.isEmpty()) {
-            currentDetails = details;
             weatherButton.setText(summary);
             weatherButton.setVisibility(View.VISIBLE);
         }
+    }
+
+    /**
+     * The detail line for the pill's click, built from what the cache already holds: no network call and
+     * nothing new stored. Two lines, because a Toast wraps badly: the temperature and condition, then
+     * today's range, the chance of rain and how old the reading is.
+     */
+    private String detailsFromCache() {
+        String temp = prefs.getString(KEY_TEMP, null);
+        String condition = prefs.getString(KEY_CONDITION, null);
+        if (temp == null && condition == null) return prefs.getString(KEY_DETAILS, null);
+        long stamp = prefs.getLong(KEY_TIMESTAMP, 0L);
+        long ageMinutes = stamp > 0 ? Math.max(0L, (System.currentTimeMillis() - stamp) / 60_000L) : -1L;
+        String area = prefs.getString(KEY_AREA, "");
+        String location = !city.isEmpty() ? city : area;
+        return detailText(location, temp, condition, prefs.getString(KEY_HIGH, ""),
+                prefs.getString(KEY_LOW, ""), prefs.getString(KEY_RAIN, ""), ageMinutes);
+    }
+
+    /**
+     * The detail text itself. Static and free of Android calls so a plain JVM test can pin the wording
+     * and the way a missing field (an old cache, a payload without hourly rain) simply drops out.
+     */
+    static String detailText(String location, String tempC, String desc, String high, String low,
+                             String rain, long ageMinutes) {
+        boolean hasLocation = location != null && !location.isEmpty();
+        boolean hasTemp = tempC != null && !tempC.isEmpty();
+        boolean hasDesc = desc != null && !desc.isEmpty();
+
+        StringBuilder head = new StringBuilder();
+        if (hasLocation) head.append(location).append(':');
+        if (hasTemp) {
+            if (head.length() > 0) head.append(' ');
+            head.append(tempC).append('°').append('C');
+        }
+        if (hasDesc) {
+            if (head.length() > 0) head.append(hasTemp ? ", " : " ");
+            head.append(desc);
+        }
+
+        StringBuilder tail = new StringBuilder();
+        if (high != null && !high.isEmpty()) tail.append("High ").append(high).append('°');
+        if (low != null && !low.isEmpty()) {
+            if (tail.length() > 0) tail.append(" · ");
+            tail.append("Low ").append(low).append('°');
+        }
+        if (rain != null && !rain.isEmpty()) {
+            if (tail.length() > 0) tail.append(" · ");
+            tail.append("rain ").append(rain).append('%');
+        }
+        if (ageMinutes >= 0) {
+            if (tail.length() > 0) tail.append(" · ");
+            tail.append(ageLabel(ageMinutes));
+        }
+
+        if (head.length() == 0) return tail.toString();
+        if (tail.length() == 0) return head.toString();
+        return head.append('\n').append(tail).toString();
+    }
+
+    private static String ageLabel(long ageMinutes) {
+        if (ageMinutes < 1) return "updated just now";
+        if (ageMinutes < 60) return "updated " + ageMinutes + " min ago";
+        return "updated " + (ageMinutes / 60) + " h ago";
     }
 
     private synchronized void fetchWeatherAsync() {
@@ -170,21 +240,47 @@ public class WeatherManager {
                             }
                         }
 
-                        String displayLocation = !city.isEmpty() ? city : areaName;
                         String emoji = getWeatherEmoji(weatherCode, weatherDesc);
                         String summary = emoji + " " + tempC + "°C";
-                        String details = (!displayLocation.isEmpty() ? displayLocation + ": " : "") + tempC + "°C, " + weatherDesc;
+
+                        // Today's range and its best chance of rain come from the same payload, so
+                        // the detail costs no second request.
+                        String high = "", low = "", rain = "";
+                        JSONArray weatherArr = root.optJSONArray("weather");
+                        if (weatherArr != null && weatherArr.length() > 0) {
+                            JSONObject today = weatherArr.getJSONObject(0);
+                            high = today.optString("maxtempC", "");
+                            low = today.optString("mintempC", "");
+                            JSONArray hourly = today.optJSONArray("hourly");
+                            if (hourly != null) {
+                                int best = -1;
+                                for (int i = 0; i < hourly.length(); i++) {
+                                    String chance = hourly.getJSONObject(i).optString("chanceofrain", "");
+                                    try {
+                                        best = Math.max(best, Integer.parseInt(chance));
+                                    } catch (NumberFormatException ignored) {
+                                        // A payload without the field simply leaves rain out.
+                                    }
+                                }
+                                if (best >= 0) rain = String.valueOf(best);
+                            }
+                        }
 
                         prefs.edit()
                                 .putString(KEY_SUMMARY, summary)
-                                .putString(KEY_DETAILS, details)
+                                .putString(KEY_TEMP, tempC)
+                                .putString(KEY_CONDITION, weatherDesc)
+                                .putString(KEY_AREA, areaName)
+                                .putString(KEY_HIGH, high)
+                                .putString(KEY_LOW, low)
+                                .putString(KEY_RAIN, rain)
+                                .remove(KEY_DETAILS)
                                 .putString(KEY_CITY, city)
                                 .putLong(KEY_TIMESTAMP, System.currentTimeMillis())
                                 .apply();
 
                         activity.runOnUiThread(() -> {
                             if (activity.isFinishing() || activity.isDestroyed()) return;
-                            currentDetails = details;
                             weatherButton.setText(summary);
                             weatherButton.setVisibility(View.VISIBLE);
                         });
