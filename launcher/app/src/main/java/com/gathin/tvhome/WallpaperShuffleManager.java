@@ -7,13 +7,11 @@ import android.graphics.Matrix;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.ExifInterface;
-import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -35,7 +33,8 @@ import java.util.concurrent.Executors;
  * - Shuffles every 30 seconds when idle.
  * - Pauses completely when in background (zero CPU/battery when in other apps).
  * - Resets 30s idle timer on remote key interaction.
- * - Decodes asynchronously on a background thread using RGB_565 to preserve RAM (~4 MB).
+ * - Decodes asynchronously on a background thread, at the display's own size, using RGB_565 to
+ *   preserve RAM (~4 MB at 1080p).
  * - Recycles previous bitmaps to prevent memory leaks / OOM.
  */
 public class WallpaperShuffleManager {
@@ -237,16 +236,13 @@ public class WallpaperShuffleManager {
         lastShownFile = fileToLoad;
         isTransitioning = true;
 
+        // Decode at the app's own surface size, nothing larger. Home is drawn at the display's
+        // resolution (1920x1080 on the Sony KD-49X8000D even though its panel is 4K), so a 4K
+        // bitmap is downscaled before it reaches the screen: it costs about 16 MB instead of 4 MB
+        // and slows every crossfade, for no visible gain.
         DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-        int screenW = dm.widthPixels;
-        int screenH = dm.heightPixels;
-        if (is4kDisplay()) {
-            screenW = Math.max(screenW, 3840);
-            screenH = Math.max(screenH, 2160);
-        }
-
-        final int targetW = screenW;
-        final int targetH = screenH;
+        final int targetW = dm.widthPixels;
+        final int targetH = dm.heightPixels;
 
         executor.execute(() -> {
             DecodedResult result = decodeSampled(fileToLoad, targetW, targetH);
@@ -265,30 +261,6 @@ public class WallpaperShuffleManager {
                 applyBitmap(result.bitmap, result.caption, animate);
             });
         });
-    }
-
-    private boolean is4kDisplay() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Display display = activity.getWindowManager().getDefaultDisplay();
-                if (display != null && display.getSupportedModes() != null) {
-                    for (Display.Mode mode : display.getSupportedModes()) {
-                        if (mode.getPhysicalWidth() >= 3840 || mode.getPhysicalHeight() >= 2160) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            String model = Build.MODEL;
-            if (model != null && (model.contains("4K") || model.contains("4k"))) {
-                return true;
-            }
-            String product = Build.PRODUCT;
-            if (product != null && (product.contains("4K") || product.contains("4k"))) {
-                return true;
-            }
-        } catch (Throwable ignored) {}
-        return false;
     }
 
     private void applyBitmap(Bitmap newBmp, String caption, boolean animate) {

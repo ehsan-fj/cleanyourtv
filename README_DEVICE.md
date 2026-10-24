@@ -67,6 +67,21 @@ The native launcher source code is located in `launcher/`. If you modify `config
 TV_HOST=192.168.1.40 INPUT_KEY_SERVICE=1 launcher/build-and-install.sh
 ```
 
+### This TV's build: English only, which leaves room for a feature
+
+The APK is size-gated (480 KB), and this TV's UI is English, so its build drops the 23 other
+translations:
+
+```bash
+cd launcher
+JAVA_HOME=... ANDROID_HOME=... ./gradlew --no-daemon -PresourceLocales=en assembleRelease
+```
+
+That takes the APK from about 491 KB to about 342 KB — roughly 149 KB of headroom for a later
+feature. Without the property the build keeps every locale, exactly as upstream and CI build it.
+The photo engine also decodes at the display's own 1920×1080 rather than 4K (2026-10-25), which
+took idle PSS from 46–67 MB down to 25–31 MB; see `work/features-plan.md`.
+
 ---
 
 ## 5. Automatic LG Sound Bar / ARC Output Switching
@@ -196,7 +211,7 @@ The launcher includes an ultra-efficient, native wallpaper shuffle system design
 
 ### Pushing or Updating Photos:
 
-Use the bundled `tools/push_wallpapers.sh` script to optimize (auto-orient, Lanczos downscale to 4K [3840×2160], compress while preserving EXIF timestamps) and transfer photos in seconds:
+Use the bundled `tools/push_wallpapers.sh` script to optimize (auto-orient, Lanczos downscale to 4K [3840×2160], compress while preserving EXIF timestamps) and transfer photos in seconds: The TV keeps these as the master copies; the launcher decodes each one down to 1920×1080 at display time, so a 4K file costs storage only, not RAM:
 
 ```bash
 # Push default family_photo/ directory:

@@ -1,4 +1,4 @@
-"""Tests wallpaper scaling and 4K display optimization.
+"""Tests wallpaper scaling and display-size decoding.
 
 Run from the repository root: python3 -m unittest discover -s tests -v
 """
@@ -19,13 +19,21 @@ class WallpaperScalingTest(unittest.TestCase):
         self.assertIn("wallB.setScaleType(ImageView.ScaleType.FIT_CENTER);", content)
         self.assertNotIn("ScaleType.CENTER_CROP", content, "Should not use CENTER_CROP for wallpapers")
 
-    def test_launcher_has_4k_display_detection(self):
-        """Verifies 4K display detection exists in WallpaperShuffleManager."""
+    def test_launcher_decodes_at_display_size(self):
+        """The photo engine decodes at the app's own surface size, never a larger virtual 4K one.
+
+        Home draws at the display's resolution (1920x1080 on the Sony KD-49X8000D, whose panel is
+        4K), so a 4K bitmap is downscaled before it reaches the screen: ~16 MB instead of ~4 MB per
+        photo, and a slower crossfade for no visible gain.
+        """
         src_path = ROOT / "launcher" / "app" / "src" / "main" / "java" / "com" / "gathin" / "tvhome" / "WallpaperShuffleManager.java"
         content = src_path.read_text(encoding="utf-8")
-        self.assertIn("is4kDisplay", content)
-        self.assertIn("3840", content)
-        self.assertIn("2160", content)
+        self.assertIn("DisplayMetrics dm = activity.getResources().getDisplayMetrics();", content)
+        self.assertIn("final int targetW = dm.widthPixels;", content)
+        self.assertIn("final int targetH = dm.heightPixels;", content)
+        self.assertNotIn("is4kDisplay", content, "Decoding above the surface size wastes RAM for nothing")
+        self.assertNotIn("3840", content)
+        self.assertNotIn("2160", content)
 
     def test_push_wallpapers_targets_4k(self):
         """Verifies push_wallpapers.sh scales images up to 4K (3840, 2160)."""

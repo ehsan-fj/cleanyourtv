@@ -13,6 +13,13 @@ android {
         targetSdk 34
         versionCode 8
         versionName '2.7'
+        // A build can keep only the translations it needs, which is how the size-gated APK fits
+        // a feature: ./gradlew -PresourceLocales=en drops every other locale from that APK.
+        // Unset keeps all of them, which is what upstream ships and what CI builds.
+        def keepLocales = providers.gradleProperty('resourceLocales').getOrNull()
+        if (keepLocales) {
+            resourceConfigurations += keepLocales.split(',')*.trim()
+        }
     }
 
     buildTypes {
