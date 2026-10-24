@@ -526,7 +526,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
         dockApps = cfg.dockApps;
         fillDockLeavesSlots = !cfg.fillDock;
-        Order savedOrder = Order.load(Order.file(this));
+        // A reinstall wipes the app's files; a setup-order.txt pushed back is put in place here, before
+        // the order is read, and the copy is then kept in step for the host to pull (see Setup).
+        File orderFile = Order.file(this);
+        Setup.restoreIfMissing(orderFile, Setup.backupFile(this));
+        Order savedOrder = Order.load(orderFile);
+        Setup.mirror(orderFile, Setup.backupFile(this));
         adapter.setSavedOrder(Order.ranks(savedOrder, dockApps), Order.docked(savedOrder, dockApps));
         grid.setAdapter(adapter);
 
@@ -1386,6 +1391,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!keys.equals(before) || (fillDockLeavesSlots && docked != dockedAtStart)) {
             Order order = new Order(Order.dockKey(dockApps), keys, docked);
             if (Order.save(Order.file(this), order)) {
+                Setup.mirror(Order.file(this), Setup.backupFile(this));
                 adapter.setSavedOrder(Order.ranks(order, dockApps), Order.docked(order, dockApps));
             } else {
                 Toast.makeText(this, R.string.reorder_not_saved, Toast.LENGTH_SHORT).show();
