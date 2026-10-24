@@ -15,7 +15,8 @@ import java.nio.charset.StandardCharsets;
  * The settings only this fork reads. They live outside upstream's {@link Config} so an upstream merge
  * does not have to reapply fields to a constructor with twenty parameters.
  *
- * <p>Three layers, each optional, later wins:
+ * <p>Read from the same {@code device.json} that carries this TV's upstream keys; {@link Config} reads
+ * the whole file under a theme's {@code config.json}. Three layers, each optional, later wins:
  * <ol>
  *   <li>the defaults below, which match the fork's usual look;</li>
  *   <li>{@code device.json} in the app's files folder, this TV's own values, pushed by

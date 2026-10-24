@@ -1,4 +1,15 @@
 {
+  "dock_apps": [
+    "com.google.android.youtube.tv",
+    "org.jellyfin.androidtv",
+    "com.vewd.core.integration.dia",
+    "nz.co.tvnz.ondemand.tv"
+  ],
+  "hidden_apps": [
+    "com.sony.dtv.tvx",
+    "com.sony.dtv.tvxlauncher.programguide"
+  ],
+  "live_tv_package": "com.sony.dtv.tvx",
   "dock_hide_seconds": 60,
   "wallpaper_shuffle_seconds": 15,
   "show_weather": true,

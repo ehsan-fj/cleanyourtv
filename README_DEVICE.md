@@ -100,7 +100,7 @@ The launcher now automates this:
 
 ## 6. Changing the Dock Order or Wallpaper
 
-You can change the dock apps, grid columns, or set a custom wallpaper **without rebuilding the launcher** by pushing a theme configuration, or permanently in `config.xml`.
+You can change the dock apps, grid columns, or set a custom wallpaper **without rebuilding the launcher** by pushing a theme configuration, or by changing this TV's own `device.json`.
 
 ### Method A: Live Theme (No Rebuild Required)
 Create a folder (e.g. `themes/mytheme/`) containing a `config.json`:
@@ -126,32 +126,30 @@ Then apply it over ADB:
 TV_HOST=192.168.1.40 tools/theme.sh themes/mytheme
 ```
 
-To remove the theme overlay and revert to defaults:
+To remove the theme overlay and revert to `device.json` and the built-in defaults:
 ```bash
 TV_HOST=192.168.1.40 tools/theme.sh --reset
 ```
 
-### Method B: In `config.xml` (Permanent)
-Edit `launcher/app/src/main/res/values/config.xml`:
-```xml
-<string-array name="dock_apps">
-    <item>com.google.android.youtube.tv</item>
-    <item>org.jellyfin.androidtv</item>
-    <item>com.vewd.core.integration.dia</item>
-    <item>nz.co.tvnz.ondemand.tv</item>
-</string-array>
-```
-Then reinstall using:
+### Method B: This TV's `device.json` (Recommended)
+[`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json) is pushed as
+`device.json` and holds this TV's dock, hidden apps and Live TV package, as well as the fork's photo
+and weather settings. Edit it and push:
+
 ```bash
-TV_HOST=192.168.1.40 launcher/build-and-install.sh
+TV_HOST=192.168.1.40 tools/push_device_config.sh
 ```
 
+`config.xml` in the launcher source stays at upstream's defaults. A pushed theme's `config.json`
+wins over `device.json` on any key both set, so a theme push can still override the dock.
+
 ### This TV's own settings: `device.json`
-The fork's settings (photo shuffle, dock auto-hide, weather) live in
+Both upstream's settings (`dock_apps`, `hidden_apps`, `live_tv_package`, `columns`, `background_color`
+and the rest of the [`themes/README.md`](themes/README.md) keys) and the fork's own ones
+(`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`) live in
 [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json), pushed to the TV as
-`device.json` in the launcher's files folder. They are read by `ForkConfig`, over its defaults and
-under a pushed theme's `config.json`, so a theme can still override them without wiping the TV's own
-values:
+`device.json` in the launcher's files folder. `Config` reads it over `config.xml` and under a pushed
+theme's `config.json`; `ForkConfig` reads its four keys from the same file:
 
 ```bash
 TV_HOST=192.168.1.40 tools/push_device_config.sh
@@ -271,8 +269,8 @@ file**, not in an upstream one.
 | File / Component | Responsibility |
 |---|---|
 | [`MainActivity.java`](launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java) | Upstream's Home: layout, focus, DPAD key dispatching, idle clock, top bar, hero shelf. The fork's edits are the `forkHome` field and its hook calls, plus a few `fork*` accessors at the bottom. |
-| [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java) | Upstream's settings: `res/values/config.xml` overlaid by `/sdcard/Android/data/com.gathin.tvhome/files/config.json`. One localized patch removes the wallpaper-rotation fields and their parsing (the photo engine owns the background); the rest of the file is upstream's. |
-| [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from `device.json` under a theme's `config.json`. |
+| [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java) | Upstream's settings: `res/values/config.xml`, overlaid by `device.json` and then by `/sdcard/Android/data/com.gathin.tvhome/files/config.json` (a theme wins on any key both set). One localized patch removes the wallpaper-rotation fields and their parsing (the photo engine owns the background); the rest of the file is upstream's. |
+| [`ForkConfig.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkConfig.java) | The fork's own keys (`dock_hide_seconds`, `wallpaper_shuffle_seconds`, `show_weather`, `weather_city`), from the same `device.json` under a theme's `config.json`. |
 | [`ForkHome.java`](launcher/app/src/main/java/com/gathin/tvhome/ForkHome.java) | Everything the fork adds to Home: the photo engine and its EXIF caption, the dock auto-hide, the weather pill, the larger header type and pill metrics, the Bravia Sync route, the Bluetooth hand-off. |
 | [`WallpaperShuffleManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WallpaperShuffleManager.java) | Background photo engine. Scales photos to fit the display (`ScaleType.FIT_CENTER`), decodes `RGB_565` bitmaps on a worker thread with 4K detection, performs crossfades, handles EXIF orientation and timestamp captions, and pauses completely when Home is in the background. |
 | [`WeatherManager.java`](launcher/app/src/main/java/com/gathin/tvhome/WeatherManager.java) | Ultra-low-power weather pill. Queries `wttr.in`, caches responses in `SharedPreferences` for 45 minutes, handles manual click refreshes, and runs zero background processes. |

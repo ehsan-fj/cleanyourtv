@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +33,9 @@ import java.util.Set;
  * ({@code /sdcard/Android/data/com.gathin.tvhome/files/}). Every key in the JSON is optional and an
  * unknown or badly typed key is ignored, so a theme can change the dock and the look without a rebuild:
  * {@code tools/theme.sh themes/<name>} pushes a theme folder there and restarts Home.
+ *
+ * <p>{@code device.json} in the same folder is read under that overlay: this TV's own values, with the
+ * theme winning any key both set ({@code tools/push_device_config.sh}).
  *
  * Read once in {@link MainActivity#onCreate}; nothing here touches the network.
  */
@@ -378,8 +382,11 @@ final class Config {
 
         File dir = dir(ctx);
         File file = dir != null ? new File(dir, FILE_NAME) : null;
+        File own = dir != null ? new File(dir, ForkConfig.DEVICE_FILE) : null;
         boolean mounted = Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
-        JSONObject json = readOverlay(ctx, file, mounted);
+        // This TV's device.json sits under a pushed theme: a theme's config.json wins on any key both set.
+        // The same file carries the fork's keys, which this class does not know and simply does not read.
+        JSONObject json = under(mounted ? read(own) : null, readOverlay(ctx, file, mounted));
         if (json != null) {
             applied = true;
             dock = stringList(json, "dock_apps", dock);
@@ -578,6 +585,22 @@ final class Config {
             }
         }
         return json;
+    }
+
+    /** {@code over} on top of {@code under}: a theme's keys win, the TV's own fill the rest. */
+    private static JSONObject under(JSONObject under, JSONObject over) {
+        if (under == null) return over;
+        if (over == null) return under;
+        try {
+            Iterator<String> keys = under.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (!over.has(key)) over.put(key, under.get(key));
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "could not layer " + ForkConfig.DEVICE_FILE + ": " + e.getMessage());
+        }
+        return over;
     }
 
     private static JSONObject read(File file) {
