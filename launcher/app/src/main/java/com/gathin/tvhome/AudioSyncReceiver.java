@@ -21,9 +21,9 @@ public class AudioSyncReceiver extends BroadcastReceiver {
             Log.i(TAG, "Explicit audio mode request: mode=" + mode + ", delay=" + delay);
             AudioSystemEnforcer.setAudioMode(context, mode, delay);
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
-            Log.i(TAG, "BOOT_COMPLETED received, scheduling sound bar sync (3.5s and 7s)");
-            AudioSystemEnforcer.ensureAudioSystem(context, 3500L);
-            AudioSystemEnforcer.ensureAudioSystem(context, 7000L);
+            Log.i(TAG, "BOOT_COMPLETED received, applying the saved audio route (3.5s and 7s)");
+            AudioRoute.apply(context, 3500L);
+            AudioRoute.apply(context, 7000L);
         }
     }
 }

@@ -6,6 +6,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -20,6 +22,13 @@ public final class LauncherSettingsActivity extends Activity {
     private final TextView[] rowChoices = new TextView[4];
     private static final int[] DOCK_OPACITIES = {100, 70, 50, 30};
     private final TextView[] dockChoices = new TextView[DOCK_OPACITIES.length];
+    private static final String[] AUDIO_MODES = {AudioRoute.AUTO, AudioRoute.BAR,
+            AudioRoute.TV, AudioRoute.PHONES};
+    private final TextView[] audioChoices = new TextView[AUDIO_MODES.length];
+    private TextView audioStatus;
+    private String audioRoute;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable refreshStatus = this::showAudioStatus;
     private TextView animationsChoice;
     private TextView advancedChoice;
     private TextView followThemeChoice;
@@ -35,6 +44,14 @@ public final class LauncherSettingsActivity extends Activity {
         setContentView(R.layout.activity_launcher_settings);
         choices = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE);
         Config config = Config.load(this);
+        int[] audioIds = {R.id.audioAuto, R.id.audioBar, R.id.audioTv, R.id.audioPhones};
+        for (int i = 0; i < audioIds.length; i++) {
+            final String value = AUDIO_MODES[i];
+            audioChoices[i] = findViewById(audioIds[i]);
+            audioChoices[i].setOnClickListener(v -> pickAudioRoute(value));
+        }
+        audioStatus = findViewById(R.id.audioStatus);
+        audioRoute = AudioRoute.mode(this);
         View reorderChoice = findViewById(R.id.reorderChoice);
         reorderChoice.setVisibility(config.launcherSettingsButton ? View.VISIBLE : View.GONE);
         reorderChoice.setOnClickListener(v -> {
@@ -138,6 +155,55 @@ public final class LauncherSettingsActivity extends Activity {
         else columnChoices[Math.max(0, Math.min(columns - 4, 3))].requestFocus();
     }
 
+    /**
+     * Save the route and put it into effect at once. Home is behind this screen, so its own resume is
+     * not needed; the Sony switch is asynchronous, hence the delayed re-read of the status line.
+     */
+    private void pickAudioRoute(String mode) {
+        if (mode.equals(audioRoute) && !AudioRoute.PHONES.equals(mode)) return;
+        audioRoute = mode;
+        AudioRoute.setMode(this, mode);
+        if (AudioRoute.PHONES.equals(mode) && !BluetoothAudioControl.connectHeadphones(this)) {
+            Toast.makeText(this, R.string.audio_no_headphones, Toast.LENGTH_SHORT).show();
+        }
+        AudioRoute.apply(this, 0L);
+        refresh();
+        handler.removeCallbacks(refreshStatus);
+        handler.postDelayed(refreshStatus, 1200L);
+        handler.postDelayed(refreshStatus, 3000L);
+    }
+
+    /** What is actually playing now, read back from the TV rather than assumed. */
+    private void showAudioStatus() {
+        String now = AudioRoute.current(this);
+        audioStatus.setText(getString(R.string.audio_status, getString(audioLabel(now))));
+    }
+
+    private static int audioLabel(String route) {
+        switch (route) {
+            case AudioRoute.BAR: return R.string.audio_bar;
+            case AudioRoute.TV: return R.string.audio_tv;
+            case AudioRoute.PHONES: return R.string.audio_phones;
+            case AudioRoute.AUTO: return R.string.audio_unknown;
+            default: return R.string.audio_unknown;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        audioRoute = AudioRoute.mode(this);
+        refresh();
+        handler.removeCallbacks(refreshStatus);
+        handler.postDelayed(refreshStatus, 600L);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(refreshStatus);
+        super.onDestroy();
+    }
+
     private void reverseRow(TextView[] views) {
         LinearLayout row = (LinearLayout) views[0].getParent();
         row.removeAllViews();
@@ -171,6 +237,10 @@ public final class LauncherSettingsActivity extends Activity {
         for (int i = 0; i < dockChoices.length; i++) {
             dockChoices[i].setSelected(dockOpacity == DOCK_OPACITIES[i]);
         }
+        for (int i = 0; i < audioChoices.length; i++) {
+            audioChoices[i].setSelected(audioRoute.equals(AUDIO_MODES[i]));
+        }
+        showAudioStatus();
         animationsChoice.setText(getString(R.string.animations_state,
                 getString(animations ? R.string.on : R.string.off)));
         advancedChoice.setText(getString(R.string.advanced_effects_state,

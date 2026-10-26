@@ -53,4 +53,8 @@
         <item name="android:layout_marginEnd">10dp</item>
         <item name="android:gravity">center</item>
     </style>
+    <!-- Four worded choices ("TV speakers", "Headphones") need a smaller size than a single digit. -->
+    <style name="SettingsAudioChoice" parent="SettingsColumnChoice">
+        <item name="android:textSize">16sp</item>
+    </style>
 </resources>

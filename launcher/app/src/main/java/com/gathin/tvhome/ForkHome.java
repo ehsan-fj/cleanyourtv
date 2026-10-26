@@ -91,8 +91,8 @@ final class ForkHome {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                AudioSystemEnforcer.ensureAudioSystem(context, 3500L);
-                AudioSystemEnforcer.ensureAudioSystem(context, 7000L);
+                AudioRoute.apply(context, 3500L);
+                AudioRoute.apply(context, 7000L);
                 showDock();
             }
         }
@@ -149,9 +149,9 @@ final class ForkHome {
         decoration.setTranslucent(wallpaper.hasWallpapers());
     }
 
-    /** The end of onResume, where upstream started its wallpaper: re-apply the sound bar route. */
+    /** The end of onResume: re-apply the saved audio route (Auto is the sound bar, as before). */
     void afterResume() {
-        AudioSystemEnforcer.ensureAudioSystem(activity, 3500L);
+        AudioRoute.apply(activity, 3500L);
     }
 
     void onResume() {

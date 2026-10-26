@@ -54,14 +54,22 @@ public final class BluetoothAudioControl {
 
             if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(intent.getAction())) {
                 if (!AudioSystemEnforcer.isA2dpConnected(context)) {
-                    Log.i(TAG, "Audio device disconnected; restoring the audio system");
-                    AudioSystemEnforcer.ensureAudioSystem(context, AUDIO_SWITCH_DELAY_MS);
+                    String route = AudioRoute.mode(context);
+                    // Auto goes back to the sound bar; a manual "TV speakers" or "Headphones" stays put.
+                    if (AudioRoute.AUTO.equals(route) || AudioRoute.BAR.equals(route)) {
+                        Log.i(TAG, "Audio device disconnected; restoring the saved route");
+                        AudioRoute.apply(context, AUDIO_SWITCH_DELAY_MS);
+                    }
                 }
                 return;
             }
 
             if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction())) {
                 Log.i(TAG, "Audio device connected: " + device.getAddress());
+                // A route the owner picked by hand is theirs: "Sound bar" must not be pulled to the
+                // TV speakers, and "TV speakers" needs no change. Auto and Headphones do.
+                String route = AudioRoute.mode(context);
+                if (AudioRoute.BAR.equals(route) || AudioRoute.TV.equals(route)) return;
                 AudioSystemEnforcer.setAudioMode(context, AudioSystemEnforcer.MODE_TV_SPEAKERS,
                         AUDIO_SWITCH_DELAY_MS);
                 connectA2dp(device);
@@ -127,8 +135,10 @@ public final class BluetoothAudioControl {
             requestProxy();
         }
 
-        // Home may start after the headphones were already connected.
-        if (AudioSystemEnforcer.isA2dpConnected(context)) {
+        // Home may start after the headphones were already connected. A manual "Sound bar" is the
+        // owner's call even then, so Auto and Headphones only.
+        String route = AudioRoute.mode(context);
+        if (!AudioRoute.BAR.equals(route) && AudioSystemEnforcer.isA2dpConnected(context)) {
             AudioSystemEnforcer.setAudioMode(context, AudioSystemEnforcer.MODE_TV_SPEAKERS,
                     AUDIO_SWITCH_DELAY_MS);
         }
@@ -186,6 +196,48 @@ public final class BluetoothAudioControl {
         }
         pendingDevice = device;
         requestProxy();
+    }
+
+    /**
+     * The launcher settings' "Headphones" choice: ask the paired audio device to connect. Android then
+     * sends the stream to it; Sony's side is already on the TV speakers, so nothing plays twice.
+     * False when there is no bonded audio device or Bluetooth is off.
+     */
+    public static boolean connectHeadphones(Context context) {
+        synchronized (LOCK) {
+            return instance != null && instance.connectBondedAudioDevice();
+        }
+    }
+
+    // Guarded by canUseBluetooth(), like isAudioDevice: the reads need the install-time BLUETOOTH
+    // permission, which Android 12 and later no longer grant.
+    @SuppressLint("MissingPermission")
+    private boolean connectBondedAudioDevice() {
+        if (!canUseBluetooth()) return false;
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null || !adapter.isEnabled()) return false;
+        BluetoothDevice chosen = null;
+        try {
+            for (BluetoothDevice device : adapter.getBondedDevices()) {
+                if (!isAudioDevice(device)) continue;
+                int state = a2dp == null ? -1 : a2dp.getConnectionState(device);
+                if (state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_CONNECTING) {
+                    // Already on its way: a second pick of "Headphones" must not re-issue the connect.
+                    return true;
+                }
+                if (chosen == null) chosen = device;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not list the paired audio devices", e);
+            return false;
+        }
+        if (chosen == null) {
+            Log.i(TAG, "Headphones asked for, but no audio device is paired");
+            return false;
+        }
+        Log.i(TAG, "Connecting the paired audio device " + chosen.getAddress());
+        connectA2dp(chosen);
+        return true;
     }
 
     private void connectNow(BluetoothDevice device) {

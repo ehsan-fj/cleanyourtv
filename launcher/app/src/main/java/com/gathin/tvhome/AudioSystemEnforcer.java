@@ -11,6 +11,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.provider.Settings;
 import android.util.Log;
 
 /**
@@ -22,6 +23,9 @@ public final class AudioSystemEnforcer {
     private static final String TAG = "AudioSystemEnforcer";
     private static final String SONY_SYNC_PKG = "com.sony.dtv.braviasyncservice";
     private static final String SONY_SYNC_SVC = "com.sony.dtv.braviasyncservice.BraviaSyncService";
+
+    /** Sony's readable copy of the CEC audio mode: 1 = audio system, 0 = TV speakers. */
+    private static final String SONY_AUDIO_SETTING = "hdmi_system_audio_control_enabled";
 
     // MSG_CHANGE_PEER_AUDIO_MODE in BraviaSyncServiceConstants
     public static final int MSG_CHANGE_PEER_AUDIO_MODE = 17;
@@ -128,5 +132,20 @@ public final class AudioSystemEnforcer {
             }
         }
         return false;
+    }
+
+    /**
+     * Sony's own record of the route: 1 = audio system (sound bar), 0 = TV speakers, -1 = unreadable.
+     *
+     * <p>The name of the key says "control enabled", but on this firmware it follows the CEC audio mode:
+     * it read 1 after MSG_CHANGE_PEER_AUDIO_MODE(1) and 0 after (0), checked on the TV.
+     */
+    public static int sonyAudioSystemOn(Context context) {
+        if (context == null) return -1;
+        try {
+            return Settings.Global.getInt(context.getContentResolver(), SONY_AUDIO_SETTING, -1);
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 }
