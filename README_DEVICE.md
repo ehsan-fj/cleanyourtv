@@ -84,19 +84,34 @@ took idle PSS from 46–67 MB down to 25–31 MB; see `work/features-plan.md`.
 
 ---
 
-## 5. Automatic LG Sound Bar / ARC Output Switching
+## 5. Audio Output: Sound Bar, TV Speakers and Headphones
 
 Your Sony TV previously defaulted to TV speakers when powering on because the LG sound bar on HDMI 3/ARC was still waking up when the TV initially sent its CEC query.
 
-The launcher now automates this:
+Three routes sit side by side: Sony's CEC choice between the bar and the TV's own speakers, and Android's
+independent A2DP route for Bluetooth headphones. The launcher drives both.
+
 - **How it works:** Communicates directly with Sony's internal `com.sony.dtv.braviasyncservice.BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`), sending mode `1` (Audio System) after a 3.5s and 7s delay once the sound bar is fully awake.
-- **Bluetooth-aware:** If A2DP headphones are connected, the launcher sends mode `0` (**TV speakers**) instead, so the sound bar stays silent while the headphones play. When the headphones disconnect, it restores the audio system. See [section 13](#13-bluetooth-headphones-re-pairing--reconnecting).
+- **Bluetooth-aware:** If A2DP headphones are connected, the launcher sends mode `0` (**TV speakers**) instead, so the sound bar stays silent while the headphones play. With **Auto** it goes back to the sound bar when they disconnect. See [section 13](#13-bluetooth-headphones-re-pairing--reconnecting).
 - **Triggers:**
   1. **Standby Wake:** `ForkHome` listens to `ACTION_SCREEN_ON` while Home's activity is alive, so it
      still fires when another app is in front.
   2. **Cold Boot:** Listens to `BOOT_COMPLETED` via `AudioSyncReceiver`.
   3. **Launcher Resume:** `ForkHome.afterResume()` runs at the end of `MainActivity.onResume()`.
   4. **Headphones:** `BluetoothAudioControl` switches the route on A2DP connect/disconnect.
+- **Manual choice:** **Launcher settings → Audio output** offers `Auto`, `Sound bar`, `TV speakers` and
+  `Headphones`, with a `Now: …` line showing what the TV is really doing.
+  - `Auto` is the behaviour above: the sound bar, and TV speakers while headphones are connected.
+  - `Sound bar` and `TV speakers` force that route at boot, screen-on and Home resume. The automatic
+    paths leave a manual choice alone, so it survives a restart until you pick `Auto` again.
+  - `Headphones` puts Sony on the TV speakers and asks the paired A2DP headset to connect
+    (`PLT BB PRO 2` here). If no audio device is paired it says so instead of failing quietly.
+  - The choice is stored as `audio_route` in the launcher's own `launcher_settings` preferences, so
+    clearing that app's data is the way back to `Auto`.
+- **Reading the route:** `settings get global hdmi_system_audio_control_enabled` — `1` = sound bar,
+  `0` = TV speakers. The `Now:` line reads this flag plus `AudioManager`'s A2DP state. Checked on this
+  TV on 2026-10-26: every choice moved the flag, the bar and the TV speakers were confirmed by ear, and
+  a saved `TV speakers` survived a launcher restart where the old build forced the bar back.
 - **Manual Trigger over ADB (for testing):**
   ```bash
   # Connect to LG Sound Bar (do not use while Bluetooth headphones are connected):
@@ -107,9 +122,10 @@ The launcher now automates this:
   ```
 
 > [!NOTE]
-> The manual broadcasts are explicit test triggers and bypass the A2DP guard. With
-> headphones connected, use mode `0`; mode `1` forces the sound bar and may play
-> audio in both places.
+> The manual broadcasts are explicit test triggers: they bypass both the A2DP guard and
+> the saved route, and do not change the Launcher settings choice. With headphones
+> connected, use mode `0`; mode `1` forces the sound bar and may play audio in both
+> places.
 
 ---
 
@@ -327,7 +343,8 @@ file**, not in an upstream one.
 | [`Setup.java`](launcher/app/src/main/java/com/gathin/tvhome/Setup.java) | Keeps `order.txt` mirrored as `setup-order.txt` in the app's external files folder, so a host can pull the tile order before a reinstall, and puts a pushed-back copy in place when the private files are gone. A plain copy, no new format, no permission. |
 | [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java) | Upstream's dock band, plus `setTranslucent` so a photo shows through it (`ForkHome.decorateDock`). |
 | [`AppAdapter.java`](launcher/app/src/main/java/com/gathin/tvhome/AppAdapter.java) | Upstream's TV Leanback banner loader, focus scale animations, launch intents. |
-| [`AudioSystemEnforcer.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSystemEnforcer.java) | Connects to Sony's `BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`) to switch audio output to the external sound bar (mode 1) with 3.5s/7s waking delays. When A2DP headphones are connected it keeps mode 0 (TV speakers) so the sound bar stays quiet. |
+| [`AudioSystemEnforcer.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSystemEnforcer.java) | Connects to Sony's `BraviaSyncService` via IPC (`MSG_CHANGE_PEER_AUDIO_MODE`) to switch audio output to the external sound bar (mode 1) with 3.5s/7s waking delays. When A2DP headphones are connected it keeps mode 0 (TV speakers) so the sound bar stays quiet. `sonyAudioSystemOn` reads the route back from `hdmi_system_audio_control_enabled`. |
+| [`AudioRoute.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioRoute.java) | The saved route (`audio_route` in `launcher_settings`): `auto`, `bar`, `tv` or `phones`. `apply` runs where the sound bar used to be forced (boot, screen-on, Home resume) and does what the owner picked; `current` reports what is actually playing, from A2DP plus Sony's flag. |
 | [`AudioSyncReceiver.java`](launcher/app/src/main/java/com/gathin/tvhome/AudioSyncReceiver.java) | Broadcast receiver for boot and explicit audio sync intent triggers. |
 | [`BluetoothAudioControl.java`](launcher/app/src/main/java/com/gathin/tvhome/BluetoothAudioControl.java) | Reference-counted Bluetooth helper. Reconnects A2DP when bonded headphones power on and swaps Bravia Sync between TV speakers and the audio system as they connect/disconnect. |
 | [`InputKeyService.java`](launcher/app/src/main/java/com/gathin/tvhome/InputKeyService.java) | Upstream's opt-in accessibility service for remote hotkeys. This fork's audio hook was moved to `ForkHome`, so the file stays upstream's. |
@@ -420,8 +437,9 @@ The launcher handles this automatically:
 - The TV's A2DP priority for the headphones is set to `1000` (auto-connect), so
   they also reconnect after a TV reboot or when Bluetooth is turned back on.
 - While the headphones are connected, Bravia Sync is kept on **TV speakers**, so the
-  LG sound bar stays silent. When the headphones disconnect, the audio system is
-  restored automatically.
+  LG sound bar stays silent. With the audio route on **Auto** the sound bar comes back
+  when they disconnect; a manual `TV speakers` or `Headphones` choice stays where it was
+  put until you pick `Auto` (section 5).
 
 ### If they do not reconnect when powered on
 
