@@ -181,7 +181,11 @@ and the rest of the [`themes/README.md`](themes/README.md) keys) and the fork's 
 `show_weather`, `weather_city`) live in
 [`device/sony-kd49x8000d/config.json`](device/sony-kd49x8000d/config.json), pushed to the TV as
 `device.json` in the launcher's files folder. `Config` reads it over `config.xml` and under a pushed
-theme's `config.json`; `ForkConfig` reads its six keys from the same file:
+theme's `config.json`; `ForkConfig` reads its six keys from the same file. The remote buttons are
+mapped there too: `scan:583` (Netflix) opens Jellyfin, `scan:587` (Google Play) opens YouTube, and
+the red, green, yellow and blue buttons pick Auto (`audio:auto`), the sound bar (`audio:bar`), TV
+speakers (`audio:tv`) and Bluetooth headphones (`audio:phones`), and `scan:388` (the text/teletext
+button) opens Launcher settings (`settings:launcher`):
 
 ```bash
 TV_HOST=192.168.1.40 tools/push_device_config.sh

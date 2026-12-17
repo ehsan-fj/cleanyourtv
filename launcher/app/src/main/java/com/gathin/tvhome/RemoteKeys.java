@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.tv.TvContract;
 import android.view.KeyEvent;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,12 +23,17 @@ import java.util.function.ToIntFunction;
  * prefix makes an entry the long-press action instead: "hold:KEYCODE_BUTTON_8:org.xbmc.kodi" opens Kodi when
  * that button is held for HOLD_MS, while the unprefixed entry still opens on a tap; "hold:scan:490:..." does
  * the same for a scancode. One set of maps for both services; whichever filters the key first consumes it.
- * A target of "input:<input id>" switches to that TV input (an HDMI port) instead of opening an app.
+ * A target of "input:<input id>" switches to that TV input (an HDMI port) instead of opening an app;
+ * "audio:bar", "audio:phones", "audio:tv" or "audio:auto" picks the audio route;
+ * "settings:launcher" opens the launcher's own settings.
  */
 final class RemoteKeys {
 
     /** How long a button is held before its "hold:" entry wins (Android's long-press timeout). */
     static final long HOLD_MS = 500;
+
+    /** Target that opens LauncherSettingsActivity through Home (so Home rebuilds when it closes). */
+    static final String TARGET_LAUNCHER_SETTINGS = "settings:launcher";
 
     private RemoteKeys() { }
 
@@ -146,6 +152,11 @@ final class RemoteKeys {
         return heldMs >= HOLD_MS && holdApp != null ? holdApp : app;
     }
 
+    /** Channel Up or Down, for home_ignore_channel_keys. */
+    static boolean isChannelKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN;
+    }
+
     /** The TV input id of an "input:<id>" target, e.g. "input:com.tcl.tvinput/.passthroughinput.TvPassThroughService/HW1413743104"; null for a package. */
     static String inputId(String target) {
         if (target == null || !target.startsWith("input:")) return null;
@@ -153,10 +164,38 @@ final class RemoteKeys {
         return id.isEmpty() ? null : id;
     }
 
+    /** The audio route of an "audio:<mode>" target (bar, phones, tv or auto); null for anything else. */
+    static String audioMode(String target) {
+        if (target == null || !target.startsWith("audio:")) return null;
+        String mode = target.substring("audio:".length()).trim();
+        if (AudioRoute.AUTO.equals(mode) || AudioRoute.BAR.equals(mode)
+                || AudioRoute.TV.equals(mode) || AudioRoute.PHONES.equals(mode)) return mode;
+        return null;
+    }
+
     /** Opens an app from a remote button: its TV entry if it has one, else its phone entry. An "input:<id>" target
-     *  switches to that TV input (an HDMI port) instead. */
+     *  switches to that TV input (an HDMI port) instead; an "audio:<mode>" target picks the audio route;
+     *  "settings:launcher" opens the launcher's settings. */
     static void launch(Context ctx, String pkg) {
         if (pkg == null) return;
+        if (TARGET_LAUNCHER_SETTINGS.equals(pkg)) {
+            try {
+                ctx.startActivity(new Intent(ctx, MainActivity.class)
+                        .setAction(MainActivity.ACTION_LAUNCHER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) {
+            }
+            return;
+        }
+        String audioMode = audioMode(pkg);
+        if (audioMode != null) {
+            AudioRoute.setMode(ctx, audioMode);
+            if (AudioRoute.PHONES.equals(audioMode) && !BluetoothAudioControl.connectHeadphones(ctx)) {
+                Toast.makeText(ctx.getApplicationContext(), R.string.audio_no_headphones, Toast.LENGTH_SHORT).show();
+            }
+            AudioRoute.apply(ctx, 0L);
+            return;
+        }
         String inputId = inputId(pkg);
         if (inputId != null) {
             // The same passthrough URI the Inputs menu opens, which the Live TV app handles.

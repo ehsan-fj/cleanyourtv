@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Map;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -92,5 +93,26 @@ public class RemoteKeysTest {
         assertEquals("app", RemoteKeys.target("app", "hold.app", RemoteKeys.HOLD_MS - 1));
         assertEquals("app", RemoteKeys.target("app", null, 5000));
         assertNull(RemoteKeys.target(null, "hold.app", 0));
+    }
+
+    @Test public void channelKeysAreChannelUpAndDownOnly() {
+        assertTrue(RemoteKeys.isChannelKey(166));   // KEYCODE_CHANNEL_UP
+        assertTrue(RemoteKeys.isChannelKey(167));   // KEYCODE_CHANNEL_DOWN
+        assertFalse(RemoteKeys.isChannelKey(170));  // KEYCODE_TV
+        assertFalse(RemoteKeys.isChannelKey(24));   // KEYCODE_VOLUME_UP
+    }
+
+    @Test public void audioTargetsMapToRoutes() {
+        assertEquals(AudioRoute.BAR, RemoteKeys.audioMode("audio:bar"));
+        assertEquals(AudioRoute.PHONES, RemoteKeys.audioMode("audio:phones"));
+        assertEquals(AudioRoute.TV, RemoteKeys.audioMode("audio:tv"));
+        assertEquals(AudioRoute.AUTO, RemoteKeys.audioMode("audio:auto"));
+        assertNull(RemoteKeys.audioMode("audio:"));
+        assertNull(RemoteKeys.audioMode("audio:bogus"));
+        assertNull(RemoteKeys.audioMode("com.netflix.ninja"));
+    }
+
+    @Test public void launcherSettingsTarget() {
+        assertEquals("settings:launcher", RemoteKeys.TARGET_LAUNCHER_SETTINGS);
     }
 }

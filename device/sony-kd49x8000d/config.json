@@ -10,6 +10,16 @@
     "com.sony.dtv.tvxlauncher.programguide"
   ],
   "live_tv_package": "com.sony.dtv.tvx",
+  "home_ignore_channel_keys": true,
+  "app_keys": [
+    "scan:583:org.jellyfin.androidtv",
+    "scan:587:com.google.android.youtube.tv",
+    "scan:398:audio:auto",
+    "scan:399:audio:bar",
+    "scan:400:audio:tv",
+    "scan:401:audio:phones",
+    "scan:388:settings:launcher"
+  ],
   "dock_hide_seconds": 60,
   "photo_frame_idle": true,
   "photo_frame_clock": true,

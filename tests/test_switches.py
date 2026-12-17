@@ -25,7 +25,7 @@ SCREENSHOT_WANTED = {
     "background_color", "boot_to_live_tv", "cinematic_art", "cinematic_dots", "cinematic_home",
     "cinematic_scrim", "cinematic_white_focus", "coocaa_sources", "dock_apps", "dock_even_padding",
     "dock_glass", "dock_hide_minutes", "dock_hide_seconds", "dock_opacity", "dock_row", "dock_title",
-    "fade_rows", "festival_until", "fill_dock",
+    "fade_rows", "festival_until", "fill_dock", "home_ignore_channel_keys",
     "focus_overshoot", "glow_style", "greeting", "greeting_name", "handle_view_inputs", "hidden_apps",
     "icon_only_buttons", "icon_only_inputs", "input_action", "input_key_keycodes", "input_sources",
     "input_uri_scheme", "key_filter", "launch_actions", "launcher_settings_button", "library_apps",
